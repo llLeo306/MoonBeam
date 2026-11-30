@@ -1,0 +1,47 @@
+appId: com.yelle233.moonbeam
+productName: MoonBeam
+directories:
+  buildResources: resources
+  output: dist
+files:
+  - out/**/*
+  - resources/icon.png
+  - package.json
+asar: true
+afterPack: scripts/after-pack.mjs
+win:
+  signAndEditExecutable: false
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  icon: resources/icon.ico
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  perMachine: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: MoonBeam
+portable:
+  artifactName: MoonBeam-${version}-Portable.exe
+fileAssociations:
+  - ext: pdf
+    name: PDF Document
+    description: PDF Document (MoonBeam)
+    role: Viewer
+  - ext: md
+    name: Markdown Document
+    description: Markdown Document (MoonBeam)
+    role: Viewer
+  - ext: docx
+    name: Word Document
+    description: Word Document (MoonBeam)
+    role: Viewer
+  - ext: txt
+    name: Text Document
+    description: Text Document (MoonBeam)
+    role: Viewer

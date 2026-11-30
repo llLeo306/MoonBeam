@@ -1,0 +1,294 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { app, BrowserWindow, Menu, nativeImage, net, protocol, Tray } from 'electron'
+import { pathToFileURL } from 'node:url'
+import { LibraryDatabase } from './db'
+import { importLocalFiles, registerIpcHandlers } from './ipc'
+import { LlmGateway } from './llm'
+import { getAppPaths } from './paths'
+import { SettingsStore } from './settings'
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'moonbeam-asset',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      corsEnabled: true
+    }
+  }
+])
+
+const SUPPORTED_EXTS = new Set(['.pdf', '.md', '.markdown', '.docx', '.txt'])
+
+function extractOpenFilePaths(argv: string[]): string[] {
+  const paths: string[] = []
+  for (const arg of argv.slice(1)) {
+    if (!arg || arg.startsWith('-')) continue
+    const ext = path.extname(arg).toLowerCase()
+    if (SUPPORTED_EXTS.has(ext) && fs.existsSync(arg)) {
+      paths.push(arg)
+    }
+  }
+  return paths
+}
+
+function resolveResourcePath(fileName: string): string {
+  const candidates = [
+    path.join(__dirname, '../../resources', fileName),
+    path.join(process.resourcesPath || '', fileName),
+    path.join(app.getAppPath(), 'resources', fileName)
+  ]
+  for (const p of candidates) {
+    if (p && fs.existsSync(p)) return p
+  }
+  return candidates[0]
+}
+
+let mainWindow: BrowserWindow | null = null
+let tray: Tray | null = null
+let rendererReady = false
+let isQuitting = false
+const pendingExternalFiles: string[] = extractOpenFilePaths(process.argv)
+
+let dbInstance: LibraryDatabase | null = null
+let settingsInstance: SettingsStore | null = null
+let llmInstance: LlmGateway | null = null
+
+function flushPendingExternalFiles(): void {
+  if (!rendererReady || !mainWindow || mainWindow.isDestroyed() || !dbInstance) return
+  if (pendingExternalFiles.length === 0) return
+
+  const batch = pendingExternalFiles.splice(0, pendingExternalFiles.length)
+  const paths = getAppPaths()
+  const result = importLocalFiles(batch, dbInstance, paths)
+  if (result.imported.length > 0) {
+    mainWindow.webContents.send('app:open-document', result.imported[0])
+  }
+}
+
+function applyWindowTheme(win: BrowserWindow | null, theme: 'light' | 'dark'): void {
+  if (!win || win.isDestroyed()) return
+  const isDark = theme === 'dark'
+  const bgColor = isDark ? '#141413' : '#f6f5f1'
+  win.setBackgroundColor(bgColor)
+  if (typeof win.setTitleBarOverlay === 'function') {
+    win.setTitleBarOverlay({
+      color: bgColor,
+      symbolColor: isDark ? '#c4c0b6' : '#4a4740',
+      height: 44
+    })
+  }
+}
+
+function showMainWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    mainWindow = createWindow()
+    return
+  }
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  mainWindow.show()
+  mainWindow.focus()
+}
+
+function quitApp(): void {
+  isQuitting = true
+  llmInstance?.abortAll()
+  if (tray) {
+    tray.destroy()
+    tray = null
+  }
+  if (dbInstance) {
+    try {
+      dbInstance.close()
+    } catch {
+      // ignore close error
+    }
+    dbInstance = null
+  }
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.destroy()
+    mainWindow = null
+  }
+  app.quit()
+  // Safety net on Windows so no stray renderer/worker process hangs in background
+  setTimeout(() => {
+    app.exit(0)
+  }, 500).unref()
+}
+
+function createTray(): void {
+  if (tray) return
+  const iconPath = resolveResourcePath('icon.png')
+  const img = nativeImage.createFromPath(iconPath).resize({ width: 16, height: 16 })
+  tray = new Tray(img)
+  tray.setToolTip('MoonBeam')
+
+  const contextMenu = Menu.buildFromTemplate([
+    {
+      label: '打开 MoonBeam',
+      click: () => showMainWindow()
+    },
+    {
+      label: '导入文档',
+      click: () => {
+        showMainWindow()
+        setTimeout(() => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.webContents.send('app:trigger-import')
+          }
+        }, 180)
+      }
+    },
+    { type: 'separator' },
+    {
+      label: '退出 MoonBeam',
+      click: () => quitApp()
+    }
+  ])
+
+  tray.setContextMenu(contextMenu)
+  tray.on('click', () => showMainWindow())
+  tray.on('double-click', () => showMainWindow())
+}
+
+function createWindow(): BrowserWindow {
+  const settings = settingsInstance?.getPublicSettings()
+  const isDark = settings?.theme === 'dark'
+  const bgColor = isDark ? '#141413' : '#f6f5f1'
+
+  const win = new BrowserWindow({
+    width: 1280,
+    height: 840,
+    minWidth: 900,
+    minHeight: 640,
+    show: false,
+    autoHideMenuBar: true,
+    backgroundColor: bgColor,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: {
+      color: bgColor,
+      symbolColor: isDark ? '#c4c0b6' : '#4a4740',
+      height: 44
+    },
+    title: 'MoonBeam',
+    icon: resolveResourcePath('icon.png'),
+    webPreferences: {
+      preload: path.join(__dirname, '../preload/index.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false
+    }
+  })
+
+  win.once('ready-to-show', () => {
+    win.show()
+  })
+
+  win.on('enter-full-screen', () => {
+    if (!win.isDestroyed()) win.webContents.send('window:fullscreen-changed', true)
+  })
+
+  win.on('leave-full-screen', () => {
+    if (!win.isDestroyed()) win.webContents.send('window:fullscreen-changed', false)
+  })
+
+  win.on('close', (event) => {
+    if (isQuitting) return
+    const closeBehavior = settingsInstance?.getPublicSettings().closeBehavior ?? 'tray'
+    if (closeBehavior === 'tray') {
+      event.preventDefault()
+      win.hide()
+    } else {
+      event.preventDefault()
+      quitApp()
+    }
+  })
+
+  win.on('closed', () => {
+    llmInstance?.abortAll()
+    if (mainWindow === win) {
+      mainWindow = null
+      rendererReady = false
+    }
+  })
+
+  if (process.env.ELECTRON_RENDERER_URL) {
+    void win.loadURL(process.env.ELECTRON_RENDERER_URL)
+  } else {
+    void win.loadFile(path.join(__dirname, '../renderer/index.html'))
+  }
+
+  return win
+}
+
+const gotLock = app.requestSingleInstanceLock()
+if (!gotLock) {
+  app.quit()
+} else {
+  app.on('second-instance', (_event, argv) => {
+    const incoming = extractOpenFilePaths(argv)
+    if (incoming.length > 0) {
+      pendingExternalFiles.push(...incoming)
+      flushPendingExternalFiles()
+    }
+    showMainWindow()
+  })
+
+  app.on('before-quit', () => {
+    isQuitting = true
+  })
+
+  app.whenReady().then(() => {
+    const paths = getAppPaths()
+
+    // Serve local capture PNGs safely via moonbeam-asset://captures/<id>.png
+    protocol.handle('moonbeam-asset', (request) => {
+      try {
+        const parsed = new URL(request.url)
+        const rel = decodeURIComponent(`${parsed.hostname}${parsed.pathname}`).replace(/^\/+/, '')
+        const abs = path.resolve(paths.rootDir, rel)
+        if (!abs.startsWith(paths.capturesDir)) {
+          return new Response('Forbidden', { status: 403 })
+        }
+        if (!fs.existsSync(abs)) {
+          return new Response('Not Found', { status: 404 })
+        }
+        return net.fetch(pathToFileURL(abs).toString())
+      } catch {
+        return new Response('Bad Request', { status: 400 })
+      }
+    })
+
+    dbInstance = new LibraryDatabase(paths.dbPath, paths.rootDir)
+    settingsInstance = new SettingsStore(paths.settingsPath)
+    llmInstance = new LlmGateway(settingsInstance, paths.rootDir)
+
+    registerIpcHandlers({
+      db: dbInstance,
+      paths,
+      settingsStore: settingsInstance,
+      llm: llmInstance,
+      getMainWindow: () => mainWindow,
+      onRendererReady: () => {
+        rendererReady = true
+        flushPendingExternalFiles()
+      },
+      onThemeChanged: (theme) => applyWindowTheme(mainWindow, theme)
+    })
+
+    createTray()
+    mainWindow = createWindow()
+
+    app.on('activate', () => {
+      showMainWindow()
+    })
+  })
+
+  app.on('window-all-closed', () => {
+    if (isQuitting) {
+      quitApp()
+    }
+  })
+}

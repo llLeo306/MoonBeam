@@ -1,0 +1,243 @@
+import type { DocumentAnchor, NoteRecord } from '../../../shared/types'
+
+function findClosestBlock(node: Node | null): HTMLElement | null {
+  let curr: Node | null = node
+  while (curr) {
+    if (curr.nodeType === Node.ELEMENT_NODE) {
+      const el = curr as HTMLElement
+      if (el.hasAttribute('data-block-index')) return el
+    }
+    curr = curr.parentNode
+  }
+  return null
+}
+
+function findPrecedingHeadingId(container: HTMLElement, blockIndex: number): string | undefined {
+  const headings = Array.from(container.querySelectorAll('h1[id], h2[id], h3[id], h4[id]')) as HTMLElement[]
+  let best: string | undefined
+  for (const h of headings) {
+    const idx = Number(h.getAttribute('data-block-index') ?? '-1')
+    if (idx <= blockIndex) {
+      best = h.id
+    } else {
+      break
+    }
+  }
+  return best
+}
+
+function getVisibleTextNodes(block: HTMLElement): Array<{ node: Text; start: number; end: number }> {
+  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+  const textNodes: Array<{ node: Text; start: number; end: number }> = []
+  let cursor = 0
+  let current: Node | null
+  while ((current = walker.nextNode()) !== null) {
+    const textNode = current as Text
+    if (textNode.parentElement?.closest('.katex-mathml')) continue
+    const len = textNode.data.length
+    if (len > 0) {
+      textNodes.push({ node: textNode, start: cursor, end: cursor + len })
+      cursor += len
+    }
+  }
+  return textNodes
+}
+
+function getVisibleBlockText(block: HTMLElement): string {
+  return getVisibleTextNodes(block)
+    .map((s) => s.node.data)
+    .join('')
+}
+
+function getOffsetInBlock(block: HTMLElement, targetNode: Node, targetOffset: number): number {
+  const nodes = getVisibleTextNodes(block)
+  if (targetNode.nodeType === Node.TEXT_NODE) {
+    const hit = nodes.find((n) => n.node === targetNode)
+    if (hit) return hit.start + Math.min(targetOffset, hit.node.data.length)
+  }
+  const range = document.createRange()
+  range.setStart(block, 0)
+  range.setEnd(targetNode, targetOffset)
+  return range.toString().length
+}
+
+/**
+ * Builds a precise flow DocumentAnchor from the user's current DOM selection.
+ */
+export function buildFlowAnchor(
+  container: HTMLElement,
+  selection: Selection
+): { anchor: DocumentAnchor; quote: string } | null {
+  if (selection.rangeCount === 0 || selection.isCollapsed) return null
+  const range = selection.getRangeAt(0)
+  if (!container.contains(range.commonAncestorContainer)) return null
+
+  const quote = selection.toString().trim()
+  if (!quote) return null
+
+  const startBlock = findClosestBlock(range.startContainer)
+  const endBlock = findClosestBlock(range.endContainer)
+  const block = startBlock ?? endBlock
+  if (!block) return null
+
+  const blockIndex = Number(block.getAttribute('data-block-index') ?? '0')
+  const blockText = getVisibleBlockText(block)
+
+  let startOffset = 0
+  let endOffset = blockText.length
+  if (startBlock && endBlock && startBlock === endBlock) {
+    startOffset = getOffsetInBlock(block, range.startContainer, range.startOffset)
+    endOffset = getOffsetInBlock(block, range.endContainer, range.endOffset)
+  } else {
+    const idx = blockText.indexOf(quote.slice(0, 40))
+    if (idx >= 0) {
+      startOffset = idx
+      endOffset = Math.min(blockText.length, idx + quote.length)
+    }
+  }
+
+  if (endOffset <= startOffset) {
+    const idx = blockText.indexOf(quote)
+    if (idx >= 0) {
+      startOffset = idx
+      endOffset = idx + quote.length
+    }
+  }
+
+  const prefix = blockText.slice(Math.max(0, startOffset - 24), startOffset)
+  const suffix = blockText.slice(endOffset, Math.min(blockText.length, endOffset + 24))
+  const headingId = findPrecedingHeadingId(container, blockIndex)
+
+  return {
+    quote,
+    anchor: {
+      kind: 'flow',
+      headingId,
+      blockIndex,
+      startOffset,
+      endOffset,
+      quote,
+      prefix,
+      suffix
+    }
+  }
+}
+
+/**
+ * Clears previously injected `<mark class="bandu-highlight">` tags without altering text content.
+ */
+export function clearFlowHighlights(container: HTMLElement): void {
+  const marks = container.querySelectorAll('mark.bandu-highlight')
+  marks.forEach((mark) => {
+    const parent = mark.parentNode
+    if (!parent) return
+    while (mark.firstChild) {
+      parent.insertBefore(mark.firstChild, mark)
+    }
+    parent.removeChild(mark)
+    parent.normalize()
+  })
+}
+
+function wrapTextRangeInBlock(
+  block: HTMLElement,
+  startOffset: number,
+  endOffset: number,
+  note: NoteRecord
+): boolean {
+  if (endOffset <= startOffset) return false
+
+  const textNodes = getVisibleTextNodes(block)
+
+  let wrappedAny = false
+  for (const seg of textNodes) {
+    const overlapStart = Math.max(startOffset, seg.start)
+    const overlapEnd = Math.min(endOffset, seg.end)
+    if (overlapEnd <= overlapStart) continue
+
+    const localStart = overlapStart - seg.start
+    const localEnd = overlapEnd - seg.start
+
+    const targetNode = seg.node
+    if (localEnd < targetNode.data.length) {
+      targetNode.splitText(localEnd)
+    }
+    const middleNode = localStart > 0 ? targetNode.splitText(localStart) : targetNode
+
+    const mark = document.createElement('mark')
+    mark.className = `bandu-highlight hl-${note.highlightColor || 'amber'}`
+    mark.setAttribute('data-note-id', note.id)
+    middleNode.parentNode?.insertBefore(mark, middleNode)
+    mark.appendChild(middleNode)
+    wrappedAny = true
+  }
+
+  return wrappedAny
+}
+
+/**
+ * Applies persistent note highlights onto rendered flow HTML using offset + fuzzy fallback.
+ */
+export function applyFlowHighlights(container: HTMLElement, notes: NoteRecord[]): void {
+  clearFlowHighlights(container)
+
+  for (const note of notes) {
+    if (!note.anchor || note.anchor.kind !== 'flow') continue
+    const anchor = note.anchor
+    const block = container.querySelector(
+      `[data-block-index="${anchor.blockIndex}"]`
+    ) as HTMLElement | null
+    if (!block) continue
+
+    const blockText = getVisibleBlockText(block)
+    let start = anchor.startOffset
+    let end = anchor.endOffset
+
+    const slice = blockText.slice(start, end)
+    if (anchor.quote && slice !== anchor.quote) {
+      const contextual = `${anchor.prefix ?? ''}${anchor.quote}${anchor.suffix ?? ''}`
+      const ctxIdx = contextual ? blockText.indexOf(contextual) : -1
+      if (ctxIdx >= 0) {
+        start = ctxIdx + (anchor.prefix?.length ?? 0)
+        end = start + anchor.quote.length
+      } else {
+        const quoteIdx = blockText.indexOf(anchor.quote)
+        if (quoteIdx >= 0) {
+          start = quoteIdx
+          end = quoteIdx + anchor.quote.length
+        }
+      }
+    }
+
+    wrapTextRangeInBlock(block, start, end, note)
+  }
+}
+
+export function jumpToFlowAnchor(
+  container: HTMLElement,
+  anchor: Extract<DocumentAnchor, { kind: 'flow' }>,
+  noteId?: string
+): void {
+  let target: HTMLElement | null = null
+  if (noteId) {
+    target = container.querySelector(`mark[data-note-id="${noteId}"]`) as HTMLElement | null
+  }
+  if (!target) {
+    target = container.querySelector(
+      `[data-block-index="${anchor.blockIndex}"]`
+    ) as HTMLElement | null
+  }
+  if (!target && anchor.headingId) {
+    target = container.querySelector(`#${CSS.escape(anchor.headingId)}`) as HTMLElement | null
+  }
+  if (!target) return
+
+  target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  const flashEl = target.closest('[data-block-index]') ?? target
+  flashEl.classList.remove('bandu-flash')
+  void (flashEl as HTMLElement).offsetWidth
+  flashEl.classList.add('bandu-flash')
+  window.setTimeout(() => {
+    flashEl.classList.remove('bandu-flash')
+  }, 1800)
+}

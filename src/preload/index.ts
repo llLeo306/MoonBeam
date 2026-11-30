@@ -1,0 +1,101 @@
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type {
+  AddChatMessageInput,
+  AppSettingsUpdate,
+  BanduApi,
+  CreateNoteInput,
+  DocChunkInput,
+  DocumentRecord,
+  LlmStreamEvent,
+  LlmStreamRequest,
+  UpdateNoteInput
+} from '../shared/types'
+
+const api: BanduApi = {
+  // Documents
+  listDocuments: () => ipcRenderer.invoke('doc:list'),
+  openFileDialog: () => ipcRenderer.invoke('doc:open-dialog'),
+  importPaths: (paths: string[]) => ipcRenderer.invoke('doc:import-paths', paths),
+  importSampleDocument: () => ipcRenderer.invoke('doc:import-sample'),
+  readDocumentBytes: (docId: string) => ipcRenderer.invoke('doc:read-file', docId),
+  saveDocChunks: (docId: string, chunks: DocChunkInput[]) =>
+    ipcRenderer.invoke('doc:save-chunks', docId, chunks),
+  searchDocChunks: (docId: string, query: string, limit?: number) =>
+    ipcRenderer.invoke('doc:search-chunks', docId, query, limit),
+  updateScrollPos: (docId: string, scrollPos: number) =>
+    ipcRenderer.invoke('doc:update-scroll', docId, scrollPos),
+  updateOutline: (docId: string, outlineMd: string) =>
+    ipcRenderer.invoke('doc:update-outline', docId, outlineMd),
+  deleteDocument: (docId: string) => ipcRenderer.invoke('doc:delete', docId),
+
+  // Captures
+  saveCapture: (dataUrl: string) => ipcRenderer.invoke('capture:save', dataUrl),
+
+  // Notes
+  listNotes: (docId: string) => ipcRenderer.invoke('note:list', docId),
+  createNote: (input: CreateNoteInput) => ipcRenderer.invoke('note:create', input),
+  updateNote: (input: UpdateNoteInput) => ipcRenderer.invoke('note:update', input),
+  deleteNote: (noteId: string) => ipcRenderer.invoke('note:delete', noteId),
+  exportNotes: (docId: string) => ipcRenderer.invoke('note:export', docId),
+
+  // Chat
+  listChatMessages: (docId: string) => ipcRenderer.invoke('chat:list', docId),
+  addChatMessage: (input: AddChatMessageInput) => ipcRenderer.invoke('chat:add', input),
+  clearChatMessages: (docId: string) => ipcRenderer.invoke('chat:clear', docId),
+
+  // Settings & System
+  getSettings: () => ipcRenderer.invoke('settings:get'),
+  saveSettings: (patch: AppSettingsUpdate) => ipcRenderer.invoke('settings:save', patch),
+  testLlmConnection: (override?: AppSettingsUpdate) =>
+    ipcRenderer.invoke('settings:test-llm', override),
+  getDataDir: () => ipcRenderer.invoke('settings:get-data-dir'),
+  openDataDir: () => ipcRenderer.invoke('settings:open-data-dir'),
+  openExternal: (url: string) => ipcRenderer.invoke('shell:open-external', url),
+  toggleFullscreen: () => ipcRenderer.invoke('window:toggle-fullscreen'),
+  getPathForFile: (file: File) => webUtils.getPathForFile(file),
+
+  // LLM Streaming
+  startLlmStream: (req: LlmStreamRequest) => ipcRenderer.invoke('llm:stream-start', req),
+  abortLlmStream: (requestId: string) => ipcRenderer.invoke('llm:stream-abort', requestId),
+  onLlmEvent: (callback: (ev: LlmStreamEvent) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: LlmStreamEvent): void => {
+      callback(payload)
+    }
+    ipcRenderer.on('llm:stream-event', handler)
+    return () => {
+      ipcRenderer.removeListener('llm:stream-event', handler)
+    }
+  },
+
+  // App Events
+  notifyRendererReady: () => ipcRenderer.invoke('app:renderer-ready'),
+  onOpenDocumentFromOS: (callback: (doc: DocumentRecord) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, doc: DocumentRecord): void => {
+      callback(doc)
+    }
+    ipcRenderer.on('app:open-document', handler)
+    return () => {
+      ipcRenderer.removeListener('app:open-document', handler)
+    }
+  },
+  onFullscreenChanged: (callback: (isFullscreen: boolean) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, flag: boolean): void => {
+      callback(flag)
+    }
+    ipcRenderer.on('window:fullscreen-changed', handler)
+    return () => {
+      ipcRenderer.removeListener('window:fullscreen-changed', handler)
+    }
+  },
+  onTriggerImport: (callback: () => void) => {
+    const handler = (): void => {
+      callback()
+    }
+    ipcRenderer.on('app:trigger-import', handler)
+    return () => {
+      ipcRenderer.removeListener('app:trigger-import', handler)
+    }
+  }
+}
+
+contextBridge.exposeInMainWorld('api', api)

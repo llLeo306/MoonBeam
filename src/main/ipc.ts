@@ -1,0 +1,299 @@
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import type {
+  AddChatMessageInput,
+  AppSettingsUpdate,
+  CreateNoteInput,
+  DocChunkInput,
+  DocFormat,
+  DocumentRecord,
+  ImportResult,
+  LlmStreamRequest,
+  UpdateNoteInput
+} from '../shared/types'
+import type { LibraryDatabase } from './db'
+import { sanitizeFilename, writeNotesExportFile } from './exporter'
+import type { LlmGateway } from './llm'
+import type { AppPaths } from './paths'
+import { SAMPLE_DOCUMENT_CONTENT, SAMPLE_DOCUMENT_TITLE } from './sampleDoc'
+import type { SettingsStore } from './settings'
+
+const SUPPORTED_EXTENSIONS = new Set(['.pdf', '.md', '.markdown', '.docx', '.txt'])
+
+function extToFormat(ext: string): DocFormat | null {
+  switch (ext.toLowerCase()) {
+    case '.pdf':
+      return 'pdf'
+    case '.md':
+    case '.markdown':
+      return 'md'
+    case '.docx':
+      return 'docx'
+    case '.txt':
+      return 'txt'
+    default:
+      return null
+  }
+}
+
+function collectFilesRecursively(inputPaths: string[]): string[] {
+  const collected: string[] = []
+  const visit = (target: string): void => {
+    if (!fs.existsSync(target)) return
+    const stat = fs.statSync(target)
+    if (stat.isDirectory()) {
+      for (const entry of fs.readdirSync(target)) {
+        visit(path.join(target, entry))
+      }
+    } else if (stat.isFile()) {
+      const ext = path.extname(target).toLowerCase()
+      if (SUPPORTED_EXTENSIONS.has(ext)) {
+        collected.push(target)
+      }
+    }
+  }
+  for (const p of inputPaths) visit(p)
+  return collected
+}
+
+export function importLocalFiles(
+  pathsInput: string[],
+  db: LibraryDatabase,
+  paths: AppPaths
+): ImportResult {
+  const files = collectFilesRecursively(pathsInput)
+  const imported: DocumentRecord[] = []
+  const skipped: Array<{ filePath: string; reason: string }> = []
+
+  if (files.length === 0 && pathsInput.length > 0) {
+    skipped.push({
+      filePath: pathsInput[0],
+      reason: '未找到受支持的文档格式（支持 .pdf / .md / .docx / .txt）'
+    })
+    return { imported, skipped }
+  }
+
+  for (const filePath of files) {
+    try {
+      const ext = path.extname(filePath).toLowerCase()
+      const format = extToFormat(ext)
+      if (!format) {
+        skipped.push({ filePath, reason: '不支持的文件格式' })
+        continue
+      }
+
+      const buf = fs.readFileSync(filePath)
+      const fileHash = crypto.createHash('sha256').update(buf).digest('hex')
+      const existing = db.findDocumentByHash(fileHash)
+      if (existing) {
+        db.touchDocument(existing.id)
+        imported.push(db.getDocument(existing.id) ?? existing)
+        continue
+      }
+
+      const docId = crypto.randomUUID()
+      const archiveExt = ext === '.markdown' ? '.md' : ext
+      const relArchivePath = path.join('files', `${docId}${archiveExt}`)
+      const absArchivePath = path.join(paths.rootDir, relArchivePath)
+      fs.writeFileSync(absArchivePath, buf)
+
+      const title = path.basename(filePath, path.extname(filePath)) || '未命名文档'
+      const record = db.insertDocument({
+        id: docId,
+        title,
+        format,
+        filePath: relArchivePath,
+        fileHash
+      })
+      imported.push(record)
+    } catch (err) {
+      skipped.push({
+        filePath,
+        reason: err instanceof Error ? err.message : String(err)
+      })
+    }
+  }
+
+  return { imported, skipped }
+}
+
+export interface RegisterIpcDeps {
+  db: LibraryDatabase
+  paths: AppPaths
+  settingsStore: SettingsStore
+  llm: LlmGateway
+  getMainWindow: () => BrowserWindow | null
+  onRendererReady: () => void
+  onThemeChanged?: (theme: 'light' | 'dark') => void
+}
+
+export function registerIpcHandlers(deps: RegisterIpcDeps): void {
+  const { db, paths, settingsStore, llm, getMainWindow, onRendererReady, onThemeChanged } = deps
+
+  ipcMain.handle('doc:list', () => db.listDocuments())
+
+  ipcMain.handle('doc:open-dialog', async () => {
+    const win = getMainWindow()
+    const result = await dialog.showOpenDialog(win ?? undefined!, {
+      title: '导入本地学习资料',
+      properties: ['openFile', 'multiSelections'],
+      filters: [
+        { name: '支持的学习文档', extensions: ['pdf', 'md', 'markdown', 'docx', 'txt'] },
+        { name: 'PDF 文档', extensions: ['pdf'] },
+        { name: 'Markdown / 纯文本', extensions: ['md', 'markdown', 'txt'] },
+        { name: 'Word 文档', extensions: ['docx'] }
+      ]
+    })
+    if (result.canceled || result.filePaths.length === 0) {
+      return { imported: [], skipped: [] } satisfies ImportResult
+    }
+    return importLocalFiles(result.filePaths, db, paths)
+  })
+
+  ipcMain.handle('doc:import-paths', (_e, rawPaths: string[]) => {
+    return importLocalFiles(rawPaths ?? [], db, paths)
+  })
+
+  ipcMain.handle('doc:import-sample', () => {
+    const buf = Buffer.from(SAMPLE_DOCUMENT_CONTENT, 'utf8')
+    const fileHash = crypto.createHash('sha256').update(buf).digest('hex')
+    const existing = db.findDocumentByHash(fileHash)
+    if (existing) {
+      db.touchDocument(existing.id)
+      return db.getDocument(existing.id) ?? existing
+    }
+    const docId = crypto.randomUUID()
+    const relPath = path.join('files', `${docId}.md`)
+    fs.writeFileSync(path.join(paths.rootDir, relPath), buf)
+    return db.insertDocument({
+      id: docId,
+      title: SAMPLE_DOCUMENT_TITLE,
+      format: 'md',
+      filePath: relPath,
+      fileHash
+    })
+  })
+
+  ipcMain.handle('doc:read-file', (_e, docId: string) => {
+    const doc = db.getDocument(docId)
+    if (!doc || !doc.filePath) {
+      throw new Error('文档不存在或缺少归档文件')
+    }
+    const absPath = path.isAbsolute(doc.filePath)
+      ? doc.filePath
+      : path.join(paths.rootDir, doc.filePath)
+    if (!fs.existsSync(absPath)) {
+      throw new Error(`本地归档文件已丢失: ${absPath}`)
+    }
+    return new Uint8Array(fs.readFileSync(absPath))
+  })
+
+  ipcMain.handle('doc:save-chunks', (_e, docId: string, chunks: DocChunkInput[]) => {
+    db.replaceChunks(docId, chunks)
+  })
+
+  ipcMain.handle('doc:search-chunks', (_e, docId: string, query: string, limit?: number) => {
+    return db.searchChunks(docId, query, limit ?? 3)
+  })
+
+  ipcMain.handle('doc:update-scroll', (_e, docId: string, scrollPos: number) => {
+    db.updateScrollPos(docId, scrollPos)
+  })
+
+  ipcMain.handle('doc:update-outline', (_e, docId: string, outlineMd: string) => {
+    db.updateOutline(docId, outlineMd)
+  })
+
+  ipcMain.handle('doc:delete', (_e, docId: string) => {
+    db.deleteDocument(docId)
+  })
+
+  ipcMain.handle('capture:save', (_e, dataUrl: string) => {
+    const match = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(dataUrl)
+    if (!match) {
+      throw new Error('无效的 PNG 截图数据')
+    }
+    const captureId = crypto.randomUUID()
+    const relPath = path.join('captures', `${captureId}.png`).replace(/\\/g, '/')
+    const absPath = path.join(paths.capturesDir, `${captureId}.png`)
+    fs.writeFileSync(absPath, Buffer.from(match[1], 'base64'))
+    return relPath
+  })
+
+  ipcMain.handle('note:list', (_e, docId: string) => db.listNotes(docId))
+  ipcMain.handle('note:create', (_e, input: CreateNoteInput) => db.createNote(input))
+  ipcMain.handle('note:update', (_e, input: UpdateNoteInput) => db.updateNote(input))
+  ipcMain.handle('note:delete', (_e, noteId: string) => db.deleteNote(noteId))
+
+  ipcMain.handle('note:export', async (_e, docId: string) => {
+    const doc = db.getDocument(docId)
+    if (!doc) throw new Error('未找到文档')
+    const notes = db.listNotes(docId)
+    const defaultName = `${sanitizeFilename(doc.title)}-MoonBeam-notes.md`
+    const defaultPath = path.join(paths.exportsDir, defaultName)
+    const win = getMainWindow()
+    const saveRes = await dialog.showSaveDialog(win ?? undefined!, {
+      title: '导出 Markdown 笔记',
+      defaultPath,
+      filters: [{ name: 'Markdown 文件', extensions: ['md'] }]
+    })
+    if (saveRes.canceled || !saveRes.filePath) {
+      return { canceled: true }
+    }
+    writeNotesExportFile(saveRes.filePath, paths.rootDir, doc, notes)
+    return { canceled: false, filePath: saveRes.filePath }
+  })
+
+  ipcMain.handle('chat:list', (_e, docId: string) => db.listChatMessages(docId))
+  ipcMain.handle('chat:add', (_e, input: AddChatMessageInput) => db.addChatMessage(input))
+  ipcMain.handle('chat:clear', (_e, docId: string) => db.clearChatMessages(docId))
+
+  ipcMain.handle('settings:get', () => settingsStore.getPublicSettings())
+  ipcMain.handle('settings:save', (_e, patch: AppSettingsUpdate) => {
+    const updated = settingsStore.saveSettings(patch)
+    if (patch.theme !== undefined) {
+      onThemeChanged?.(updated.theme)
+    }
+    return updated
+  })
+  ipcMain.handle('settings:test-llm', (_e, override?: AppSettingsUpdate) =>
+    llm.testConnection(override)
+  )
+  ipcMain.handle('settings:open-data-dir', async () => {
+    await shell.openPath(paths.rootDir)
+  })
+  ipcMain.handle('settings:get-data-dir', () => paths.rootDir)
+
+  ipcMain.handle('llm:stream-start', (event, req: LlmStreamRequest) => {
+    void llm.streamChat(req, (ev) => {
+      if (!event.sender.isDestroyed()) {
+        event.sender.send('llm:stream-event', ev)
+      }
+    })
+  })
+
+  ipcMain.handle('llm:stream-abort', (_e, requestId: string) => {
+    llm.abort(requestId)
+  })
+
+  ipcMain.handle('shell:open-external', async (_e, rawUrl: string) => {
+    const parsed = new URL(rawUrl)
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      await shell.openExternal(rawUrl)
+    }
+  })
+
+  ipcMain.handle('window:toggle-fullscreen', () => {
+    const win = getMainWindow()
+    if (!win) return false
+    const next = !win.isFullScreen()
+    win.setFullScreen(next)
+    return next
+  })
+
+  ipcMain.handle('app:renderer-ready', () => {
+    onRendererReady()
+  })
+}

@@ -1,0 +1,354 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import type {
+  AppSettingsUpdate,
+  LlmStreamEvent,
+  LlmStreamRequest,
+  SearchSource,
+  TestConnectionResult
+} from '../shared/types'
+import { performWebSearch } from './search'
+import type { SettingsStore } from './settings'
+
+type ContentPart =
+  | { type: 'text'; text: string }
+  | { type: 'image_url'; image_url: { url: string } }
+
+interface OpenAiMessage {
+  role: 'system' | 'user' | 'assistant'
+  content: string | ContentPart[]
+}
+
+function buildCompletionsUrl(baseUrl: string): string {
+  const trimmed = baseUrl.trim().replace(/\/+$/, '')
+  if (trimmed.endsWith('/chat/completions')) return trimmed
+  return `${trimmed}/chat/completions`
+}
+
+function isLocalEndpoint(baseUrl: string): boolean {
+  return /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])/i.test(baseUrl.trim())
+}
+
+function formatHttpError(status: number, bodyText: string, hasImage: boolean): string {
+  const lower = bodyText.toLowerCase()
+  if (status === 401) {
+    return '鉴权失败 (401)：请检查设置中的 API Key 是否正确或已过期。'
+  }
+  if (status === 403) {
+    return '访问被拒绝 (403)：当前 API Key 权限不足或被服务商拦截。'
+  }
+  if (status === 404) {
+    return '接口或模型不存在 (404)：请核对 Base URL（通常以 /v1 结尾）和模型名称是否正确。'
+  }
+  if (status === 429) {
+    return '请求过于频繁或额度不足 (429)：请稍后重试或检查账户余额。'
+  }
+  if (
+    hasImage &&
+    (status === 400 || status === 422) &&
+    (lower.includes('image') ||
+      lower.includes('vision') ||
+      lower.includes('multimodal') ||
+      lower.includes('content'))
+  ) {
+    return '当前主力模型不支持图片输入，请在「设置」中切换为支持视觉的模型（如 gpt-4o、gemini-2.5-flash、claude-3-5-sonnet、qwen-vl-max）。'
+  }
+  const snippet = bodyText.trim().slice(0, 240)
+  return `模型接口返回错误 (${status})${snippet ? `：${snippet}` : ''}`
+}
+
+export class LlmGateway {
+  private settingsStore: SettingsStore
+  private rootDir: string
+  private activeRequests = new Map<string, AbortController>()
+
+  constructor(settingsStore: SettingsStore, rootDir: string) {
+    this.settingsStore = settingsStore
+    this.rootDir = rootDir
+  }
+
+  abort(requestId: string): void {
+    const controller = this.activeRequests.get(requestId)
+    if (controller) {
+      controller.abort()
+      this.activeRequests.delete(requestId)
+    }
+  }
+
+  abortAll(): void {
+    for (const controller of this.activeRequests.values()) {
+      controller.abort()
+    }
+    this.activeRequests.clear()
+  }
+
+  private resolveImageDataUrl(req: LlmStreamRequest): string | null {
+    if (req.imageBase64) {
+      return req.imageBase64.startsWith('data:')
+        ? req.imageBase64
+        : `data:image/png;base64,${req.imageBase64}`
+    }
+    if (req.imagePath) {
+      const capturesDir = path.resolve(this.rootDir, 'captures')
+      const resolved = path.resolve(this.rootDir, req.imagePath)
+      if (!resolved.startsWith(capturesDir) || !fs.existsSync(resolved)) {
+        return null
+      }
+      const b64 = fs.readFileSync(resolved).toString('base64')
+      return `data:image/png;base64,${b64}`
+    }
+    return null
+  }
+
+  async streamChat(
+    req: LlmStreamRequest,
+    emit: (ev: LlmStreamEvent) => void
+  ): Promise<void> {
+    const controller = new AbortController()
+    this.activeRequests.set(req.requestId, controller)
+
+    const cfg = this.settingsStore.getRuntimeConfig()
+    const targetModel = req.useFastModel ? cfg.fastModel || cfg.model : cfg.model
+    const url = buildCompletionsUrl(cfg.baseUrl)
+    const imageDataUrl = this.resolveImageDataUrl(req)
+    const hasImage = Boolean(imageDataUrl)
+
+    if (!cfg.apiKey && !isLocalEndpoint(cfg.baseUrl)) {
+      this.activeRequests.delete(req.requestId)
+      emit({
+        requestId: req.requestId,
+        type: 'error',
+        error: '尚未配置 API Key，请前往「设置」填写接口密钥。'
+      })
+      return
+    }
+
+    let sources: SearchSource[] = []
+
+    try {
+      // Optional web search step
+      if (req.enableWebSearch && req.searchQuery) {
+        emit({ requestId: req.requestId, type: 'status', status: '正在联网检索外部资料…' })
+        try {
+          sources = await performWebSearch(req.searchQuery, {
+            provider: cfg.searchProvider,
+            apiKey: cfg.searchApiKey,
+            searxngUrl: cfg.searxngUrl,
+            signal: controller.signal
+          })
+          emit({ requestId: req.requestId, type: 'sources', sources })
+        } catch (searchErr) {
+          if (controller.signal.aborted) return
+          const msg = searchErr instanceof Error ? searchErr.message : String(searchErr)
+          emit({
+            requestId: req.requestId,
+            type: 'status',
+            status: `联网检索未成功（${msg}），将继续基于文档回答…`
+          })
+        }
+      }
+
+      if (controller.signal.aborted) return
+
+      const openAiMessages: OpenAiMessage[] = req.messages.map((m) => ({
+        role: m.role,
+        content: m.content
+      }))
+
+      // Inject web search results into context before the final user message
+      if (sources.length > 0) {
+        const formatted = sources
+          .map(
+            (s, idx) =>
+              `[${idx + 1}] ${s.title}\nURL: ${s.url}\n摘要: ${s.snippet || '（无摘要）'}`
+          )
+          .join('\n\n')
+        const searchInstruction =
+          `以下是联网检索到的外部参考资料，请结合这些资料补充说明，并在回答末尾用 Markdown 列出可点击引用 [来源标题](URL)：\n\n${formatted}`
+
+        const lastIdx = openAiMessages.length - 1
+        if (lastIdx >= 0 && openAiMessages[lastIdx].role === 'user') {
+          openAiMessages.splice(lastIdx, 0, { role: 'system', content: searchInstruction })
+        } else {
+          openAiMessages.push({ role: 'system', content: searchInstruction })
+        }
+      }
+
+      // Attach screenshot to the last user message when present
+      if (imageDataUrl) {
+        for (let i = openAiMessages.length - 1; i >= 0; i--) {
+          if (openAiMessages[i].role === 'user') {
+            const textContent = String(openAiMessages[i].content)
+            openAiMessages[i] = {
+              role: 'user',
+              content: [
+                { type: 'text', text: textContent },
+                { type: 'image_url', image_url: { url: imageDataUrl } }
+              ]
+            }
+            break
+          }
+        }
+      }
+
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json'
+      }
+      if (cfg.apiKey) {
+        headers.Authorization = `Bearer ${cfg.apiKey}`
+      }
+
+      const effectiveMaxTokens = req.maxTokens ?? cfg.maxTokens ?? undefined
+      const resp = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model: targetModel,
+          messages: openAiMessages,
+          stream: true,
+          temperature: req.temperature ?? cfg.temperature ?? 0.35,
+          ...(effectiveMaxTokens ? { max_tokens: effectiveMaxTokens } : {})
+        }),
+        signal: controller.signal
+      })
+
+      if (!resp.ok) {
+        const errText = await resp.text().catch(() => '')
+        emit({
+          requestId: req.requestId,
+          type: 'error',
+          error: formatHttpError(resp.status, errText, hasImage)
+        })
+        return
+      }
+
+      if (!resp.body) {
+        emit({
+          requestId: req.requestId,
+          type: 'error',
+          error: '接口响应异常，请检查 Base URL 配置。'
+        })
+        return
+      }
+
+      const reader = resp.body.getReader()
+      const decoder = new TextDecoder('utf-8')
+      let buffer = ''
+      let fullText = ''
+
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+
+        const lines = buffer.split(/\r?\n/)
+        buffer = lines.pop() ?? ''
+
+        for (const rawLine of lines) {
+          const line = rawLine.trim()
+          if (!line || line.startsWith(':')) continue
+          if (!line.startsWith('data:')) continue
+
+          const dataStr = line.slice(5).trim()
+          if (dataStr === '[DONE]') {
+            emit({ requestId: req.requestId, type: 'done', fullText, sources })
+            return
+          }
+
+          try {
+            const parsed = JSON.parse(dataStr) as {
+              choices?: Array<{
+                delta?: { content?: string; reasoning_content?: string }
+                message?: { content?: string }
+              }>
+              error?: { message?: string }
+            }
+            if (parsed.error?.message) {
+              emit({ requestId: req.requestId, type: 'error', error: parsed.error.message })
+              return
+            }
+            const delta =
+              parsed.choices?.[0]?.delta?.content ?? parsed.choices?.[0]?.message?.content ?? ''
+            if (delta) {
+              fullText += delta
+              emit({ requestId: req.requestId, type: 'delta', delta })
+            }
+          } catch {
+            // Ignore partial JSON lines across chunks
+          }
+        }
+      }
+
+      emit({ requestId: req.requestId, type: 'done', fullText, sources })
+    } catch (err) {
+      if (controller.signal.aborted) {
+        return
+      }
+      const message = err instanceof Error ? err.message : String(err)
+      emit({
+        requestId: req.requestId,
+        type: 'error',
+        error: `网络连接失败：${message}（请检查网络、代理或 Base URL 是否可达）`
+      })
+    } finally {
+      this.activeRequests.delete(req.requestId)
+    }
+  }
+
+  async testConnection(override?: AppSettingsUpdate): Promise<TestConnectionResult> {
+    const saved = this.settingsStore.getRuntimeConfig()
+    const baseUrl = (override?.baseUrl ?? saved.baseUrl).trim()
+    const model = (override?.model ?? saved.model).trim()
+    const apiKey =
+      override?.apiKey && override.apiKey.trim() !== '' ? override.apiKey.trim() : saved.apiKey
+
+    if (!apiKey && !isLocalEndpoint(baseUrl)) {
+      return { ok: false, message: '请先填写 API Key 再测试连接。' }
+    }
+
+    const started = Date.now()
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 15000)
+
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      if (apiKey) headers.Authorization = `Bearer ${apiKey}`
+
+      const resp = await fetch(buildCompletionsUrl(baseUrl), {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model,
+          messages: [{ role: 'user', content: 'Reply with OK' }],
+          max_tokens: 5,
+          stream: false
+        }),
+        signal: controller.signal
+      })
+
+      const latencyMs = Date.now() - started
+      if (!resp.ok) {
+        const body = await resp.text().catch(() => '')
+        return {
+          ok: false,
+          latencyMs,
+          message: formatHttpError(resp.status, body, false)
+        }
+      }
+
+      return {
+        ok: true,
+        latencyMs,
+        model,
+        message: `连接成功（${model}，延迟 ${latencyMs}ms）`
+      }
+    } catch (err) {
+      return {
+        ok: false,
+        message: `连接失败：${err instanceof Error ? err.message : String(err)}`
+      }
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+}

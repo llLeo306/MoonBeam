@@ -1,0 +1,248 @@
+import type { CustomPrompts } from './defaultPrompts'
+import type { HighlightColor } from './highlightColors'
+
+export type { CustomPrompts, HighlightColor }
+
+export type DocFormat = 'pdf' | 'md' | 'docx' | 'txt'
+
+export type CloseBehavior = 'tray' | 'quit'
+
+export type PdfLayoutMode = 'scroll' | 'paged'
+
+export type SearchProvider = 'duckduckgo' | 'tavily' | 'serper' | 'bocha' | 'searxng'
+
+export type DocumentAnchor =
+  | {
+      kind: 'flow'
+      headingId?: string
+      blockIndex: number
+      startOffset: number
+      endOffset: number
+      quote: string
+      prefix?: string
+      suffix?: string
+    }
+  | {
+      kind: 'pdf'
+      pageNumber: number
+      rects: Array<{ x: number; y: number; w: number; h: number }>
+      quote?: string
+      imagePath?: string
+    }
+
+export interface DocumentRecord {
+  id: string
+  title: string
+  format: DocFormat
+  filePath: string
+  fileHash: string
+  outlineMd: string | null
+  lastScrollPos: number
+  createdAt: number
+  updatedAt: number
+}
+
+export interface DocChunk {
+  id: string
+  docId: string
+  chunkIndex: number
+  pageNumber: number | null
+  headingPath: string | null
+  content: string
+}
+
+export interface DocChunkInput {
+  chunkIndex: number
+  pageNumber: number | null
+  headingPath: string | null
+  content: string
+}
+
+export interface TocItem {
+  id: string
+  title: string
+  level: number
+  pageNumber?: number
+}
+
+export interface NoteRecord {
+  id: string
+  docId: string
+  anchor: DocumentAnchor | null
+  quoteText: string | null
+  imagePath: string | null
+  highlightColor: HighlightColor
+  contentMd: string
+  createdAt: number
+  updatedAt: number
+}
+
+export interface CreateNoteInput {
+  docId: string
+  anchor?: DocumentAnchor | null
+  quoteText?: string | null
+  imagePath?: string | null
+  highlightColor?: HighlightColor
+  contentMd: string
+}
+
+export interface UpdateNoteInput {
+  id: string
+  contentMd?: string
+  highlightColor?: HighlightColor
+}
+
+export interface SearchSource {
+  title: string
+  url: string
+  snippet: string
+}
+
+export interface ChatMessage {
+  id: string
+  docId: string
+  role: 'user' | 'assistant'
+  content: string
+  quoteText: string | null
+  imagePath: string | null
+  sources: SearchSource[]
+  createdAt: number
+}
+
+export interface AddChatMessageInput {
+  docId: string
+  role: 'user' | 'assistant'
+  content: string
+  quoteText?: string | null
+  imagePath?: string | null
+  sources?: SearchSource[]
+}
+
+export interface AppSettings {
+  baseUrl: string
+  model: string
+  fastModel: string
+  hasApiKey: boolean
+  apiKeyPreview: string
+  theme: 'light' | 'dark'
+  searchProvider: SearchProvider
+  hasSearchApiKey: boolean
+  searchApiKeyPreview: string
+  searxngUrl: string
+  fontSize: number
+  customPrompts: CustomPrompts
+  temperature: number
+  maxTokens: number | null
+  closeBehavior: CloseBehavior
+  pdfLayoutMode: PdfLayoutMode
+}
+
+export interface AppSettingsUpdate {
+  baseUrl?: string
+  model?: string
+  fastModel?: string
+  apiKey?: string
+  clearApiKey?: boolean
+  theme?: 'light' | 'dark'
+  searchProvider?: SearchProvider
+  searchApiKey?: string
+  clearSearchApiKey?: boolean
+  searxngUrl?: string
+  fontSize?: number
+  customPrompts?: Partial<CustomPrompts>
+  temperature?: number
+  maxTokens?: number | null
+  closeBehavior?: CloseBehavior
+  pdfLayoutMode?: PdfLayoutMode
+}
+
+export interface LlmChatMessagePayload {
+  role: 'system' | 'user' | 'assistant'
+  content: string
+}
+
+export interface LlmStreamRequest {
+  requestId: string
+  messages: LlmChatMessagePayload[]
+  useFastModel?: boolean
+  imagePath?: string | null
+  imageBase64?: string | null
+  enableWebSearch?: boolean
+  searchQuery?: string
+  temperature?: number
+  maxTokens?: number
+}
+
+export type LlmStreamEvent =
+  | { requestId: string; type: 'delta'; delta: string }
+  | { requestId: string; type: 'sources'; sources: SearchSource[] }
+  | { requestId: string; type: 'status'; status: string }
+  | { requestId: string; type: 'done'; fullText: string; sources?: SearchSource[] }
+  | { requestId: string; type: 'error'; error: string }
+
+export interface ImportResult {
+  imported: DocumentRecord[]
+  skipped: Array<{ filePath: string; reason: string }>
+}
+
+export interface TestConnectionResult {
+  ok: boolean
+  latencyMs?: number
+  model?: string
+  message: string
+}
+
+export interface ExportNotesResult {
+  canceled: boolean
+  filePath?: string
+}
+
+export interface BanduApi {
+  // Documents
+  listDocuments: () => Promise<DocumentRecord[]>
+  openFileDialog: () => Promise<ImportResult>
+  importPaths: (paths: string[]) => Promise<ImportResult>
+  importSampleDocument: () => Promise<DocumentRecord>
+  readDocumentBytes: (docId: string) => Promise<Uint8Array>
+  saveDocChunks: (docId: string, chunks: DocChunkInput[]) => Promise<void>
+  searchDocChunks: (docId: string, query: string, limit?: number) => Promise<DocChunk[]>
+  updateScrollPos: (docId: string, scrollPos: number) => Promise<void>
+  updateOutline: (docId: string, outlineMd: string) => Promise<void>
+  deleteDocument: (docId: string) => Promise<void>
+
+  // Captures
+  saveCapture: (dataUrl: string) => Promise<string>
+
+  // Notes
+  listNotes: (docId: string) => Promise<NoteRecord[]>
+  createNote: (input: CreateNoteInput) => Promise<NoteRecord>
+  updateNote: (input: UpdateNoteInput) => Promise<NoteRecord>
+  deleteNote: (noteId: string) => Promise<void>
+  exportNotes: (docId: string) => Promise<ExportNotesResult>
+
+  // Chat
+  listChatMessages: (docId: string) => Promise<ChatMessage[]>
+  addChatMessage: (input: AddChatMessageInput) => Promise<ChatMessage>
+  clearChatMessages: (docId: string) => Promise<void>
+
+  // Settings & System
+  getSettings: () => Promise<AppSettings>
+  saveSettings: (patch: AppSettingsUpdate) => Promise<AppSettings>
+  testLlmConnection: (override?: AppSettingsUpdate) => Promise<TestConnectionResult>
+  getDataDir: () => Promise<string>
+  openDataDir: () => Promise<void>
+  openExternal: (url: string) => Promise<void>
+  toggleFullscreen: () => Promise<boolean>
+  getPathForFile: (file: File) => string
+
+  // LLM Streaming
+  startLlmStream: (req: LlmStreamRequest) => Promise<void>
+  abortLlmStream: (requestId: string) => Promise<void>
+  onLlmEvent: (callback: (ev: LlmStreamEvent) => void) => () => void
+
+  // App Events
+  notifyRendererReady: () => Promise<void>
+  onOpenDocumentFromOS: (callback: (doc: DocumentRecord) => void) => () => void
+  onFullscreenChanged: (callback: (isFullscreen: boolean) => void) => () => void
+  onTriggerImport: (callback: () => void) => () => void
+}

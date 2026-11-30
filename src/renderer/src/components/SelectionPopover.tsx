@@ -1,0 +1,562 @@
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { BookmarkPlus, PanelRight, Send, Square } from 'lucide-react'
+import { HIGHLIGHT_COLORS } from '../../../shared/highlightColors'
+import type { CustomPrompts, DocumentAnchor, HighlightColor } from '../../../shared/types'
+import {
+  buildExplainMessages,
+  buildPopoverFollowupMessages,
+  buildTranslateMessages,
+  buildVisionFormulaMessages,
+  buildVisionTranslateMessages
+} from '../engine/prompts'
+import { MarkdownView } from './MarkdownView'
+
+export interface PopoverSelectionPayload {
+  kind: 'text' | 'capture'
+  quote: string
+  anchor: DocumentAnchor
+  surroundingTranslate: string
+  surroundingExplain: string
+  imagePath?: string
+  imageDataUrl?: string
+  rect: { left: number; top: number; right: number; bottom: number }
+}
+
+interface PopoverTurn {
+  role: 'user' | 'assistant'
+  content: string
+}
+
+interface SelectionPopoverProps {
+  docId: string
+  docTitle: string
+  outlineMd: string | null
+  customPrompts: CustomPrompts
+  selection: PopoverSelectionPayload
+  onClose: () => void
+  onSaveNote: (params: {
+    anchor: DocumentAnchor
+    quoteText: string | null
+    imagePath: string | null
+    highlightColor: HighlightColor
+    contentMd: string
+  }) => Promise<void>
+  onMoveToSidebar: (params: {
+    quoteText: string | null
+    imagePath: string | null
+    aiExplanation?: string
+  }) => void
+}
+
+type PopoverMode = 'idle' | 'translate' | 'explain' | 'vision' | 'vision-translate' | 'ask' | 'note'
+
+export const SelectionPopover: React.FC<SelectionPopoverProps> = ({
+  docId,
+  docTitle,
+  outlineMd,
+  customPrompts,
+  selection,
+  onClose,
+  onSaveNote,
+  onMoveToSidebar
+}) => {
+  const popRef = useRef<HTMLDivElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const activeReqRef = useRef<string | null>(null)
+  const streamingAccRef = useRef('')
+
+  const [mode, setMode] = useState<PopoverMode>('idle')
+  const [turns, setTurns] = useState<PopoverTurn[]>([])
+  const [streamingReply, setStreamingReply] = useState('')
+  const [isStreaming, setIsStreaming] = useState(false)
+  const [errorMsg, setErrorMsg] = useState<string | null>(null)
+  const [followUpInput, setFollowUpInput] = useState('')
+  const [noteInput, setNoteInput] = useState('')
+  const [hlColor, setHlColor] = useState<HighlightColor>('amber')
+  const [savedNotice, setSavedNotice] = useState(false)
+  const [pos, setPos] = useState<{ left: number; top: number }>({
+    left: selection.rect.left,
+    top: selection.rect.bottom + 8
+  })
+
+  // Abort active stream if selection changes or unmounts
+  useEffect(() => {
+    setMode('idle')
+    setTurns([])
+    setStreamingReply('')
+    streamingAccRef.current = ''
+    setIsStreaming(false)
+    setErrorMsg(null)
+    setFollowUpInput('')
+    setNoteInput('')
+    setSavedNotice(false)
+
+    return () => {
+      if (activeReqRef.current) {
+        void window.api.abortLlmStream(activeReqRef.current)
+        activeReqRef.current = null
+      }
+    }
+  }, [selection])
+
+  // Subscribe to LLM stream events for active popover request
+  useEffect(() => {
+    const unsub = window.api.onLlmEvent((ev) => {
+      if (ev.requestId !== activeReqRef.current) return
+      if (ev.type === 'delta') {
+        streamingAccRef.current += ev.delta
+        setStreamingReply(streamingAccRef.current)
+      } else if (ev.type === 'done') {
+        const finalText = ev.fullText || streamingAccRef.current
+        activeReqRef.current = null
+        streamingAccRef.current = ''
+        setIsStreaming(false)
+        setStreamingReply('')
+        if (finalText.trim()) {
+          setTurns((prev) => [...prev, { role: 'assistant', content: finalText }])
+        }
+      } else if (ev.type === 'error') {
+        activeReqRef.current = null
+        streamingAccRef.current = ''
+        setIsStreaming(false)
+        setStreamingReply('')
+        setErrorMsg(ev.error)
+      }
+    })
+    return unsub
+  }, [])
+
+  // Auto-scroll Q&A thread inside popover
+  useEffect(() => {
+    if (bodyRef.current) {
+      bodyRef.current.scrollTop = bodyRef.current.scrollHeight
+    }
+  }, [turns, streamingReply])
+
+  // Clamp floating popover inside viewport bounds
+  useLayoutEffect(() => {
+    const el = popRef.current
+    if (!el) return
+    const margin = 12
+    const box = el.getBoundingClientRect()
+    let left = selection.rect.left
+    let top = selection.rect.bottom + 8
+
+    if (left + box.width > window.innerWidth - margin) {
+      left = Math.max(margin, window.innerWidth - box.width - margin)
+    }
+    if (left < margin) left = margin
+
+    if (top + box.height > window.innerHeight - margin) {
+      const above = selection.rect.top - box.height - 8
+      top = above >= margin ? above : Math.max(margin, window.innerHeight - box.height - margin)
+    }
+
+    setPos({ left, top })
+  }, [selection, mode, turns, streamingReply, errorMsg, savedNotice])
+
+  const stopActiveStream = (): void => {
+    if (activeReqRef.current) {
+      void window.api.abortLlmStream(activeReqRef.current)
+      activeReqRef.current = null
+    }
+    if (streamingAccRef.current.trim()) {
+      const partial = streamingAccRef.current
+      setTurns((prev) => [...prev, { role: 'assistant', content: partial }])
+    }
+    streamingAccRef.current = ''
+    setStreamingReply('')
+    setIsStreaming(false)
+  }
+
+  const runInitialAction = async (
+    targetMode: 'translate' | 'explain' | 'vision' | 'vision-translate'
+  ): Promise<void> => {
+    stopActiveStream()
+    const requestId = `pop-${crypto.randomUUID()}`
+    activeReqRef.current = requestId
+    streamingAccRef.current = ''
+    setMode(targetMode)
+    setTurns([])
+    setStreamingReply('')
+    setErrorMsg(null)
+    setSavedNotice(false)
+    setIsStreaming(true)
+
+    if (targetMode === 'translate') {
+      await window.api.startLlmStream({
+        requestId,
+        useFastModel: true,
+        messages: buildMessagesTranslate()
+      })
+    } else if (targetMode === 'explain') {
+      await window.api.startLlmStream({
+        requestId,
+        useFastModel: false,
+        messages: buildExplainMessages(
+          docTitle,
+          outlineMd,
+          selection.quote,
+          selection.surroundingExplain,
+          customPrompts
+        )
+      })
+    } else if (targetMode === 'vision-translate') {
+      await window.api.startLlmStream({
+        requestId,
+        useFastModel: false,
+        imagePath: selection.imagePath ?? null,
+        imageBase64: selection.imageDataUrl ?? null,
+        messages: buildVisionTranslateMessages(docTitle, customPrompts)
+      })
+    } else {
+      await window.api.startLlmStream({
+        requestId,
+        useFastModel: false,
+        imagePath: selection.imagePath ?? null,
+        imageBase64: selection.imageDataUrl ?? null,
+        messages: buildVisionFormulaMessages(docTitle, outlineMd, undefined, customPrompts)
+      })
+    }
+  }
+
+  const buildMessagesTranslate = () =>
+    buildTranslateMessages(selection.quote, selection.surroundingTranslate, customPrompts)
+
+  const handleSendFollowUp = async (): Promise<void> => {
+    const question = followUpInput.trim()
+    if (!question || isStreaming) return
+
+    const priorTurns = [...turns]
+    setFollowUpInput('')
+    setErrorMsg(null)
+    setSavedNotice(false)
+    setTurns((prev) => [...prev, { role: 'user', content: question }])
+
+    const querySeed = `${question} ${selection.quote}`.trim()
+    const retrievedChunks = await window.api.searchDocChunks(docId, querySeed, 3).catch(() => [])
+
+    const messages = buildPopoverFollowupMessages({
+      docTitle,
+      outlineMd,
+      quote: selection.quote,
+      surroundingText: selection.surroundingExplain || selection.surroundingTranslate,
+      hasImage: Boolean(selection.imagePath || selection.imageDataUrl),
+      retrievedChunks,
+      turns: priorTurns,
+      userQuestion: question,
+      customPrompts
+    })
+
+    const requestId = `pop-ask-${crypto.randomUUID()}`
+    activeReqRef.current = requestId
+    streamingAccRef.current = ''
+    setStreamingReply('')
+    setIsStreaming(true)
+
+    await window.api.startLlmStream({
+      requestId,
+      useFastModel: false,
+      imagePath: selection.imagePath ?? null,
+      imageBase64: selection.imageDataUrl ?? null,
+      messages
+    })
+  }
+
+  const latestAssistantAnswer = (): string => {
+    if (streamingReply.trim()) return streamingReply.trim()
+    for (let i = turns.length - 1; i >= 0; i--) {
+      if (turns[i].role === 'assistant') return turns[i].content.trim()
+    }
+    return ''
+  }
+
+  const buildNoteDigest = (): string => {
+    if (turns.length === 0) return streamingReply.trim() || '（高亮摘录）'
+    if (turns.length === 1 && turns[0].role === 'assistant') {
+      return turns[0].content.trim()
+    }
+    return turns
+      .map((t) => (t.role === 'user' ? `**追问**：${t.content}` : t.content))
+      .join('\n\n')
+  }
+
+  const handleSaveFromAi = async (): Promise<void> => {
+    await onSaveNote({
+      anchor: selection.anchor,
+      quoteText: selection.quote || null,
+      imagePath: selection.imagePath ?? null,
+      highlightColor: hlColor,
+      contentMd: buildNoteDigest()
+    })
+    setSavedNotice(true)
+  }
+
+  const handleSaveManualNote = async (): Promise<void> => {
+    await onSaveNote({
+      anchor: selection.anchor,
+      quoteText: selection.quote || null,
+      imagePath: selection.imagePath ?? null,
+      highlightColor: hlColor,
+      contentMd: noteInput.trim() || '（高亮摘录）'
+    })
+    onClose()
+  }
+
+  const handleMoveSidebar = (): void => {
+    stopActiveStream()
+    onMoveToSidebar({
+      quoteText: selection.quote || null,
+      imagePath: selection.imagePath ?? null,
+      aiExplanation: latestAssistantAnswer() || undefined
+    })
+    onClose()
+  }
+
+  const isAiPanelOpen =
+    mode === 'translate' ||
+    mode === 'explain' ||
+    mode === 'vision' ||
+    mode === 'vision-translate' ||
+    mode === 'ask'
+
+  return (
+    <div
+      ref={popRef}
+      className="selection-popover"
+      style={{ left: pos.left, top: pos.top }}
+      onMouseDown={(e) => e.stopPropagation()}
+    >
+      <div className="popover-actions">
+        {selection.kind === 'text' ? (
+          <>
+            <button
+              className={`popover-action-btn ${mode === 'translate' ? 'active' : ''}`}
+              onClick={() => void runInitialAction('translate')}
+              title="翻译"
+            >
+              <span className="popover-action-badge">译</span>
+              <span>翻译</span>
+            </button>
+            <button
+              className={`popover-action-btn ${mode === 'explain' ? 'active' : ''}`}
+              onClick={() => void runInitialAction('explain')}
+              title="解释"
+            >
+              <span className="popover-action-badge">释</span>
+              <span>解释</span>
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              className={`popover-action-btn ${mode === 'vision-translate' ? 'active' : ''}`}
+              onClick={() => void runInitialAction('vision-translate')}
+              title="识别并翻译截图中的文字或公式"
+            >
+              <span className="popover-action-badge">译</span>
+              <span>翻译</span>
+            </button>
+            <button
+              className={`popover-action-btn ${mode === 'vision' ? 'active' : ''}`}
+              onClick={() => void runInitialAction('vision')}
+              title="识别公式或图表"
+            >
+              <span className="popover-action-badge">图</span>
+              <span>解释公式 / 图表</span>
+            </button>
+          </>
+        )}
+
+        <button
+          className={`popover-action-btn ${mode === 'note' ? 'active' : ''}`}
+          onClick={() => {
+            stopActiveStream()
+            setMode('note')
+          }}
+          title="记笔记"
+        >
+          <span className="popover-action-badge">记</span>
+          <span>记笔记</span>
+        </button>
+
+        <button
+          className={`popover-action-btn ${mode === 'ask' ? 'active' : ''}`}
+          onClick={() => {
+            if (mode !== 'ask') {
+              stopActiveStream()
+              setMode('ask')
+              setErrorMsg(null)
+            }
+          }}
+          title="在悬浮窗内直接追问"
+        >
+          <span className="popover-action-badge">问</span>
+          <span>追问</span>
+        </button>
+      </div>
+
+      {isAiPanelOpen && (
+        <div className="popover-card">
+          {selection.imagePath &&
+            (mode === 'vision' || mode === 'vision-translate' || mode === 'ask') && (
+            <img
+              className="popover-capture-preview"
+              src={`moonbeam-asset://${selection.imagePath}`}
+              alt="选区截图"
+            />
+          )}
+
+          {(turns.length > 0 || isStreaming || errorMsg) && (
+            <div ref={bodyRef} className="popover-card-body">
+              <div className="popover-thread">
+                {turns.map((turn, idx) =>
+                  turn.role === 'user' ? (
+                    <div key={idx} className="popover-msg-user">
+                      {turn.content}
+                    </div>
+                  ) : (
+                    <div key={idx} className="popover-msg-assistant">
+                      <MarkdownView content={turn.content} />
+                    </div>
+                  )
+                )}
+
+                {isStreaming && (
+                  <div className="popover-msg-assistant">
+                    {streamingReply ? (
+                      <MarkdownView content={streamingReply} />
+                    ) : (
+                      <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>正在生成…</div>
+                    )}
+                  </div>
+                )}
+
+                {errorMsg && (
+                  <div style={{ color: 'var(--danger)', fontSize: 12.5 }}>{errorMsg}</div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Direct inline question / follow-up input inside the floating popover */}
+          <div className="popover-ask-bar">
+            <textarea
+              className="popover-ask-input"
+              rows={1}
+              autoFocus={mode === 'ask'}
+              placeholder={
+                turns.length > 0
+                  ? '继续追问（Enter 发送）…'
+                  : '输入想问的问题（Enter 发送，Shift+Enter 换行）…'
+              }
+              value={followUpInput}
+              onChange={(e) => setFollowUpInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault()
+                  void handleSendFollowUp()
+                }
+              }}
+            />
+            {isStreaming ? (
+              <button
+                className="btn-secondary btn-sm"
+                style={{ height: 34, padding: '0 10px' }}
+                onClick={stopActiveStream}
+                title="停止生成"
+              >
+                <Square size={12} />
+              </button>
+            ) : (
+              <button
+                className="btn-primary btn-sm"
+                style={{ height: 34, padding: '0 10px' }}
+                disabled={!followUpInput.trim()}
+                onClick={() => void handleSendFollowUp()}
+                title="发送问题"
+              >
+                <Send size={13} />
+              </button>
+            )}
+          </div>
+
+          <div className="popover-card-footer">
+            <div className="color-dots" title="选择高亮颜色">
+              {HIGHLIGHT_COLORS.map((c) => (
+                <button
+                  key={c.id}
+                  className={`color-dot ${c.id} ${hlColor === c.id ? 'selected' : ''}`}
+                  onClick={() => setHlColor(c.id)}
+                  title={c.label}
+                  aria-label={c.label}
+                />
+              ))}
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button
+                className="btn-secondary btn-sm"
+                onClick={() => void handleSaveFromAi()}
+                disabled={!latestAssistantAnswer() && !errorMsg}
+              >
+                <BookmarkPlus size={13} />
+                <span>{savedNotice ? '已存入笔记' : '收进笔记'}</span>
+              </button>
+              <button
+                className="icon-btn"
+                style={{ height: 28, padding: '0 7px' }}
+                onClick={handleMoveSidebar}
+                title="移至右侧助教面板继续长对话"
+              >
+                <PanelRight size={14} />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {mode === 'note' && (
+        <div className="popover-card">
+          {selection.imagePath && (
+            <img
+              className="popover-capture-preview"
+              src={`moonbeam-asset://${selection.imagePath}`}
+              alt="选区截图"
+            />
+          )}
+          <textarea
+            className="form-textarea"
+            rows={3}
+            autoFocus
+            placeholder="添加批注…"
+            value={noteInput}
+            onChange={(e) => setNoteInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault()
+                void handleSaveManualNote()
+              }
+            }}
+          />
+          <div className="popover-card-footer">
+            <div className="color-dots" title="选择高亮颜色">
+              {HIGHLIGHT_COLORS.map((c) => (
+                <button
+                  key={c.id}
+                  className={`color-dot ${c.id} ${hlColor === c.id ? 'selected' : ''}`}
+                  onClick={() => setHlColor(c.id)}
+                  title={c.label}
+                  aria-label={c.label}
+                />
+              ))}
+            </div>
+            <button className="btn-primary btn-sm" onClick={() => void handleSaveManualNote()}>
+              保存
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

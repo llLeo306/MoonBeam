@@ -1,0 +1,254 @@
+/* Warm paper reading surface (740~780px centered) */
+.paper-sheet {
+  width: 100%;
+  max-width: var(--paper-max-width);
+  margin: 0 auto;
+  background: var(--bg-paper);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 48px 54px 64px;
+  box-shadow: var(--shadow-paper);
+}
+
+@media (max-width: 820px) {
+  .paper-sheet {
+    padding: 28px 24px 44px;
+  }
+}
+
+.prose-paper {
+  font-size: var(--reader-font-size, 16.5px);
+  line-height: 1.84;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.prose-paper > *:first-child {
+  margin-top: 0;
+}
+
+.prose-paper h1 {
+  font-size: 1.75em;
+  line-height: 1.32;
+  margin: 0 0 0.85em;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  padding-bottom: 0.35em;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.prose-paper h2 {
+  font-size: 1.36em;
+  line-height: 1.38;
+  margin: 1.8em 0 0.65em;
+  font-weight: 700;
+}
+
+.prose-paper h3 {
+  font-size: 1.14em;
+  line-height: 1.42;
+  margin: 1.45em 0 0.5em;
+  font-weight: 600;
+}
+
+.prose-paper h4 {
+  font-size: 1.02em;
+  margin: 1.2em 0 0.45em;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.prose-paper p {
+  margin: 0 0 1.1em;
+}
+
+.prose-paper ul,
+.prose-paper ol {
+  margin: 0 0 1.15em;
+  padding-left: 1.55em;
+}
+
+.prose-paper li {
+  margin-bottom: 0.42em;
+}
+
+.prose-paper blockquote {
+  margin: 1.2em 0;
+  padding: 0.65em 1.05em;
+  border-left: 3px solid var(--accent);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  border-radius: 0 8px 8px 0;
+}
+
+.prose-paper blockquote p:last-child {
+  margin-bottom: 0;
+}
+
+.prose-paper code {
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  padding: 0.14em 0.38em;
+  border-radius: 5px;
+  background: var(--bg-muted);
+}
+
+.prose-paper pre {
+  margin: 1.3em 0;
+  padding: 14px 16px;
+  border-radius: 9px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  overflow-x: auto;
+  line-height: 1.58;
+}
+
+.prose-paper pre code {
+  background: transparent;
+  padding: 0;
+  font-size: 13.5px;
+}
+
+.prose-paper table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1.3em 0;
+  font-size: 0.92em;
+}
+
+.prose-paper th,
+.prose-paper td {
+  border: 1px solid var(--border-subtle);
+  padding: 8px 11px;
+  text-align: left;
+}
+
+.prose-paper th {
+  background: var(--bg-elevated);
+  font-weight: 600;
+}
+
+.prose-paper img {
+  max-width: 100%;
+  border-radius: 8px;
+  margin: 1em auto;
+  display: block;
+}
+
+.prose-paper a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.bandu-math-block {
+  margin: 1.35em 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  text-align: center;
+  border-radius: 8px;
+  background: var(--bg-elevated);
+}
+
+/* Compact markdown inside popovers, drawers, and chat */
+.prose-compact {
+  font-size: 13.5px;
+  line-height: 1.65;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.prose-compact > *:first-child {
+  margin-top: 0;
+}
+
+.prose-compact > *:last-child {
+  margin-bottom: 0;
+}
+
+.prose-compact p,
+.prose-compact ul,
+.prose-compact ol {
+  margin: 0 0 0.65em;
+}
+
+.prose-compact ul,
+.prose-compact ol {
+  padding-left: 1.35em;
+}
+
+.prose-compact pre {
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: var(--bg-muted);
+  overflow-x: auto;
+  font-size: 12px;
+}
+
+.prose-compact code {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+  background: var(--bg-muted);
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+
+.prose-compact .bandu-math-block {
+  margin: 0.6em 0;
+  padding: 6px 8px;
+}
+
+/* Persistent Note Highlights */
+mark.bandu-highlight {
+  color: inherit;
+  border-radius: 3px;
+  padding: 0.06em 0;
+  cursor: pointer;
+  transition: filter 0.15s ease;
+}
+
+mark.bandu-highlight:hover {
+  filter: brightness(0.94);
+}
+
+mark.bandu-highlight.hl-amber {
+  background: var(--hl-amber);
+}
+mark.bandu-highlight.hl-green {
+  background: var(--hl-green);
+}
+mark.bandu-highlight.hl-blue {
+  background: var(--hl-blue);
+}
+mark.bandu-highlight.hl-rose {
+  background: var(--hl-rose);
+}
+mark.bandu-highlight.hl-purple {
+  background: var(--hl-purple);
+}
+mark.bandu-highlight.hl-teal {
+  background: var(--hl-teal);
+}
+mark.bandu-highlight.hl-orange {
+  background: var(--hl-orange);
+}
+mark.bandu-highlight.hl-gray {
+  background: var(--hl-gray);
+}
+
+/* Flash animation when jumping from a note back to original text */
+.bandu-flash {
+  animation: banduFlash 1.7s ease-out;
+  border-radius: 6px;
+}
+
+@keyframes banduFlash {
+  0% {
+    background-color: rgba(47, 94, 78, 0.28);
+    box-shadow: 0 0 0 6px rgba(47, 94, 78, 0.18);
+  }
+  100% {
+    background-color: transparent;
+    box-shadow: 0 0 0 0 transparent;
+  }
+}

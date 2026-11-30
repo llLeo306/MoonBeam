@@ -1,0 +1,518 @@
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import type {
+  AddChatMessageInput,
+  ChatMessage,
+  CreateNoteInput,
+  DocChunk,
+  DocChunkInput,
+  DocFormat,
+  DocumentAnchor,
+  DocumentRecord,
+  HighlightColor,
+  NoteRecord,
+  SearchSource,
+  UpdateNoteInput
+} from '../shared/types'
+
+interface RawDocRow {
+  id: string
+  title: string
+  format: string
+  file_path: string
+  file_hash: string
+  outline_md: string | null
+  last_scroll_pos: number
+  created_at: number
+  updated_at: number
+}
+
+interface RawChunkRow {
+  id: string
+  doc_id: string
+  chunk_index: number
+  page_number: number | null
+  heading_path: string | null
+  content: string
+}
+
+interface RawNoteRow {
+  id: string
+  doc_id: string
+  anchor_json: string | null
+  quote_text: string | null
+  image_path: string | null
+  highlight_color: string | null
+  content_md: string
+  created_at: number
+  updated_at: number
+}
+
+interface RawChatRow {
+  id: string
+  doc_id: string
+  role: string
+  content: string
+  quote_text: string | null
+  image_path: string | null
+  sources_json: string | null
+  created_at: number
+}
+
+function safeJsonParse<T>(raw: string | null, fallback: T): T {
+  if (!raw) return fallback
+  try {
+    return JSON.parse(raw) as T
+  } catch {
+    return fallback
+  }
+}
+
+function mapDoc(row: RawDocRow): DocumentRecord {
+  return {
+    id: row.id,
+    title: row.title,
+    format: row.format as DocFormat,
+    filePath: row.file_path,
+    fileHash: row.file_hash,
+    outlineMd: row.outline_md,
+    lastScrollPos: Number(row.last_scroll_pos ?? 0),
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at)
+  }
+}
+
+function mapChunk(row: RawChunkRow): DocChunk {
+  return {
+    id: row.id,
+    docId: row.doc_id,
+    chunkIndex: Number(row.chunk_index),
+    pageNumber: row.page_number === null ? null : Number(row.page_number),
+    headingPath: row.heading_path,
+    content: row.content
+  }
+}
+
+function mapNote(row: RawNoteRow): NoteRecord {
+  return {
+    id: row.id,
+    docId: row.doc_id,
+    anchor: safeJsonParse<DocumentAnchor | null>(row.anchor_json, null),
+    quoteText: row.quote_text,
+    imagePath: row.image_path,
+    highlightColor: (row.highlight_color || 'amber') as HighlightColor,
+    contentMd: row.content_md,
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at)
+  }
+}
+
+function mapChat(row: RawChatRow): ChatMessage {
+  return {
+    id: row.id,
+    docId: row.doc_id,
+    role: row.role === 'assistant' ? 'assistant' : 'user',
+    content: row.content,
+    quoteText: row.quote_text,
+    imagePath: row.image_path,
+    sources: safeJsonParse<SearchSource[]>(row.sources_json, []),
+    createdAt: Number(row.created_at)
+  }
+}
+
+/**
+ * Local SQLite + FTS5 persistence repository matching DESIGN.md §6.2.
+ */
+export class LibraryDatabase {
+  private db: DatabaseSync
+  private rootDir: string
+
+  constructor(dbPath: string, rootDir: string) {
+    this.rootDir = rootDir
+    this.db = new DatabaseSync(dbPath)
+    this.initSchema()
+  }
+
+  private initSchema(): void {
+    this.db.exec(`
+      PRAGMA foreign_keys = ON;
+      PRAGMA journal_mode = WAL;
+
+      CREATE TABLE IF NOT EXISTS documents (
+        id TEXT PRIMARY KEY,
+        title TEXT NOT NULL,
+        format TEXT NOT NULL,
+        file_path TEXT,
+        file_hash TEXT,
+        outline_md TEXT,
+        last_scroll_pos REAL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS doc_chunks (
+        id TEXT PRIMARY KEY,
+        doc_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+        chunk_index INTEGER NOT NULL,
+        page_number INTEGER,
+        heading_path TEXT,
+        content TEXT NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_doc_chunks_doc ON doc_chunks(doc_id, chunk_index);
+
+      CREATE VIRTUAL TABLE IF NOT EXISTS doc_chunks_fts USING fts5(
+        content,
+        content='doc_chunks',
+        content_rowid='rowid'
+      );
+
+      CREATE TRIGGER IF NOT EXISTS doc_chunks_ai AFTER INSERT ON doc_chunks BEGIN
+        INSERT INTO doc_chunks_fts(rowid, content) VALUES (new.rowid, new.content);
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS doc_chunks_ad AFTER DELETE ON doc_chunks BEGIN
+        INSERT INTO doc_chunks_fts(doc_chunks_fts, rowid, content) VALUES ('delete', old.rowid, old.content);
+      END;
+
+      CREATE TRIGGER IF NOT EXISTS doc_chunks_au AFTER UPDATE ON doc_chunks BEGIN
+        INSERT INTO doc_chunks_fts(doc_chunks_fts, rowid, content) VALUES ('delete', old.rowid, old.content);
+        INSERT INTO doc_chunks_fts(rowid, content) VALUES (new.rowid, new.content);
+      END;
+
+      CREATE TABLE IF NOT EXISTS notes (
+        id TEXT PRIMARY KEY,
+        doc_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+        anchor_json TEXT,
+        quote_text TEXT,
+        image_path TEXT,
+        highlight_color TEXT DEFAULT 'amber',
+        content_md TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_notes_doc ON notes(doc_id, created_at);
+
+      CREATE TABLE IF NOT EXISTS chat_messages (
+        id TEXT PRIMARY KEY,
+        doc_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+        role TEXT NOT NULL,
+        content TEXT NOT NULL,
+        quote_text TEXT,
+        image_path TEXT,
+        sources_json TEXT,
+        created_at INTEGER NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_chat_doc ON chat_messages(doc_id, created_at);
+    `)
+  }
+
+  close(): void {
+    this.db.close()
+  }
+
+  listDocuments(): DocumentRecord[] {
+    const rows = this.db
+      .prepare('SELECT * FROM documents ORDER BY updated_at DESC, created_at DESC')
+      .all() as unknown as RawDocRow[]
+    return rows.map(mapDoc)
+  }
+
+  getDocument(docId: string): DocumentRecord | null {
+    const row = this.db
+      .prepare('SELECT * FROM documents WHERE id = ?')
+      .get(docId) as unknown as RawDocRow | undefined
+    return row ? mapDoc(row) : null
+  }
+
+  findDocumentByHash(fileHash: string): DocumentRecord | null {
+    const row = this.db
+      .prepare('SELECT * FROM documents WHERE file_hash = ? LIMIT 1')
+      .get(fileHash) as unknown as RawDocRow | undefined
+    return row ? mapDoc(row) : null
+  }
+
+  insertDocument(doc: {
+    id: string
+    title: string
+    format: DocFormat
+    filePath: string
+    fileHash: string
+  }): DocumentRecord {
+    const now = Date.now()
+    this.db
+      .prepare(
+        `INSERT INTO documents (id, title, format, file_path, file_hash, outline_md, last_scroll_pos, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, NULL, 0, ?, ?)`
+      )
+      .run(doc.id, doc.title, doc.format, doc.filePath, doc.fileHash, now, now)
+    return this.getDocument(doc.id)!
+  }
+
+  touchDocument(docId: string): void {
+    this.db.prepare('UPDATE documents SET updated_at = ? WHERE id = ?').run(Date.now(), docId)
+  }
+
+  updateScrollPos(docId: string, scrollPos: number): void {
+    this.db
+      .prepare('UPDATE documents SET last_scroll_pos = ?, updated_at = ? WHERE id = ?')
+      .run(scrollPos, Date.now(), docId)
+  }
+
+  updateOutline(docId: string, outlineMd: string): void {
+    this.db
+      .prepare('UPDATE documents SET outline_md = ?, updated_at = ? WHERE id = ?')
+      .run(outlineMd, Date.now(), docId)
+  }
+
+  deleteDocument(docId: string): void {
+    const doc = this.getDocument(docId)
+    if (!doc) return
+
+    const noteImages = this.db
+      .prepare('SELECT image_path FROM notes WHERE doc_id = ? AND image_path IS NOT NULL')
+      .all(docId) as Array<{ image_path: string }>
+    const chatImages = this.db
+      .prepare('SELECT image_path FROM chat_messages WHERE doc_id = ? AND image_path IS NOT NULL')
+      .all(docId) as Array<{ image_path: string }>
+
+    this.db.prepare('DELETE FROM documents WHERE id = ?').run(docId)
+
+    // Clean up archived copy inside MoonBeam/files/
+    if (doc.filePath) {
+      const absFile = path.isAbsolute(doc.filePath)
+        ? doc.filePath
+        : path.join(this.rootDir, doc.filePath)
+      const filesDir = path.join(this.rootDir, 'files')
+      if (absFile.startsWith(filesDir) && fs.existsSync(absFile)) {
+        try {
+          fs.unlinkSync(absFile)
+        } catch {
+          // ignore cleanup failure
+        }
+      }
+    }
+
+    // Clean up associated captures inside MoonBeam/captures/
+    const capturesDir = path.join(this.rootDir, 'captures')
+    for (const row of [...noteImages, ...chatImages]) {
+      const absCap = path.join(this.rootDir, row.image_path)
+      if (absCap.startsWith(capturesDir) && fs.existsSync(absCap)) {
+        try {
+          fs.unlinkSync(absCap)
+        } catch {
+          // ignore
+        }
+      }
+    }
+  }
+
+  replaceChunks(docId: string, chunks: DocChunkInput[]): void {
+    this.db.exec('BEGIN')
+    try {
+      this.db.prepare('DELETE FROM doc_chunks WHERE doc_id = ?').run(docId)
+      const stmt = this.db.prepare(
+        `INSERT INTO doc_chunks (id, doc_id, chunk_index, page_number, heading_path, content)
+         VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      for (const chunk of chunks) {
+        stmt.run(
+          crypto.randomUUID(),
+          docId,
+          chunk.chunkIndex,
+          chunk.pageNumber ?? null,
+          chunk.headingPath ?? null,
+          chunk.content
+        )
+      }
+      this.db.exec('COMMIT')
+    } catch (err) {
+      this.db.exec('ROLLBACK')
+      throw err
+    }
+  }
+
+  getChunks(docId: string): DocChunk[] {
+    const rows = this.db
+      .prepare('SELECT * FROM doc_chunks WHERE doc_id = ? ORDER BY chunk_index ASC')
+      .all(docId) as unknown as RawChunkRow[]
+    return rows.map(mapChunk)
+  }
+
+  /**
+   * Hybrid local search: uses FTS5 MATCH first, and supplements with CJK-aware
+   * keyword/bigram scoring so both English terms and Chinese queries recall accurately.
+   */
+  searchChunks(docId: string, query: string, limit = 3): DocChunk[] {
+    const trimmed = query.trim()
+    if (!trimmed) return []
+
+    const results: DocChunk[] = []
+    const seen = new Set<string>()
+
+    // 1. FTS5 MATCH using sanitized alphanumeric/CJK tokens
+    const tokens = trimmed
+      .replace(/[^\p{L}\p{N}\s]+/gu, ' ')
+      .split(/\s+/)
+      .map((t) => t.trim())
+      .filter((t) => t.length >= 2)
+      .slice(0, 8)
+
+    if (tokens.length > 0) {
+      const ftsExpr = tokens.map((t) => `"${t.replace(/"/g, '')}"`).join(' OR ')
+      try {
+        const rows = this.db
+          .prepare(
+            `SELECT dc.* FROM doc_chunks_fts fts
+             JOIN doc_chunks dc ON dc.rowid = fts.rowid
+             WHERE dc.doc_id = ? AND doc_chunks_fts MATCH ?
+             ORDER BY bm25(doc_chunks_fts) ASC
+             LIMIT ?`
+          )
+          .all(docId, ftsExpr, limit) as unknown as RawChunkRow[]
+        for (const r of rows) {
+          seen.add(r.id)
+          results.push(mapChunk(r))
+        }
+      } catch {
+        // Fallback smoothly to token/bigram scoring below
+      }
+    }
+
+    if (results.length >= limit) {
+      return results.slice(0, limit)
+    }
+
+    // 2. CJK-friendly bigram & keyword overlap fallback
+    const allChunks = this.getChunks(docId)
+    if (allChunks.length === 0) return results
+
+    const searchTerms = new Set<string>()
+    for (const t of tokens) {
+      searchTerms.add(t.toLowerCase())
+      if (/[\u4e00-\u9fff]/.test(t) && t.length >= 2) {
+        for (let i = 0; i < t.length - 1; i++) {
+          searchTerms.add(t.slice(i, i + 2))
+        }
+      }
+    }
+
+    if (searchTerms.size === 0) {
+      searchTerms.add(trimmed.toLowerCase())
+    }
+
+    const scored = allChunks
+      .filter((c) => !seen.has(c.id))
+      .map((chunk) => {
+        const hay = `${chunk.headingPath ?? ''} ${chunk.content}`.toLowerCase()
+        let score = 0
+        for (const term of searchTerms) {
+          if (hay.includes(term)) {
+            score += term.length >= 3 ? 3 : 1
+          }
+        }
+        return { chunk, score }
+      })
+      .filter((x) => x.score > 0)
+      .sort((a, b) => b.score - a.score)
+
+    for (const item of scored) {
+      if (results.length >= limit) break
+      results.push(item.chunk)
+    }
+
+    return results.slice(0, limit)
+  }
+
+  listNotes(docId: string): NoteRecord[] {
+    const rows = this.db
+      .prepare('SELECT * FROM notes WHERE doc_id = ? ORDER BY created_at DESC')
+      .all(docId) as unknown as RawNoteRow[]
+    return rows.map(mapNote)
+  }
+
+  createNote(input: CreateNoteInput): NoteRecord {
+    const id = crypto.randomUUID()
+    const now = Date.now()
+    this.db
+      .prepare(
+        `INSERT INTO notes (id, doc_id, anchor_json, quote_text, image_path, highlight_color, content_md, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        input.docId,
+        input.anchor ? JSON.stringify(input.anchor) : null,
+        input.quoteText ?? null,
+        input.imagePath ?? null,
+        input.highlightColor ?? 'amber',
+        input.contentMd,
+        now,
+        now
+      )
+    const row = this.db.prepare('SELECT * FROM notes WHERE id = ?').get(id) as unknown as RawNoteRow
+    return mapNote(row)
+  }
+
+  updateNote(input: UpdateNoteInput): NoteRecord {
+    const existing = this.db
+      .prepare('SELECT * FROM notes WHERE id = ?')
+      .get(input.id) as unknown as RawNoteRow | undefined
+    if (!existing) {
+      throw new Error(`Note not found: ${input.id}`)
+    }
+    const nextContent = input.contentMd !== undefined ? input.contentMd : existing.content_md
+    const nextColor = input.highlightColor !== undefined ? input.highlightColor : existing.highlight_color
+    const now = Date.now()
+    this.db
+      .prepare('UPDATE notes SET content_md = ?, highlight_color = ?, updated_at = ? WHERE id = ?')
+      .run(nextContent, nextColor, now, input.id)
+    const updated = this.db
+      .prepare('SELECT * FROM notes WHERE id = ?')
+      .get(input.id) as unknown as RawNoteRow
+    return mapNote(updated)
+  }
+
+  deleteNote(noteId: string): void {
+    this.db.prepare('DELETE FROM notes WHERE id = ?').run(noteId)
+  }
+
+  listChatMessages(docId: string): ChatMessage[] {
+    const rows = this.db
+      .prepare('SELECT * FROM chat_messages WHERE doc_id = ? ORDER BY created_at ASC')
+      .all(docId) as unknown as RawChatRow[]
+    return rows.map(mapChat)
+  }
+
+  addChatMessage(input: AddChatMessageInput): ChatMessage {
+    const id = crypto.randomUUID()
+    const now = Date.now()
+    this.db
+      .prepare(
+        `INSERT INTO chat_messages (id, doc_id, role, content, quote_text, image_path, sources_json, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        id,
+        input.docId,
+        input.role,
+        input.content,
+        input.quoteText ?? null,
+        input.imagePath ?? null,
+        input.sources && input.sources.length > 0 ? JSON.stringify(input.sources) : null,
+        now
+      )
+    const row = this.db
+      .prepare('SELECT * FROM chat_messages WHERE id = ?')
+      .get(id) as unknown as RawChatRow
+    return mapChat(row)
+  }
+
+  clearChatMessages(docId: string): void {
+    this.db.prepare('DELETE FROM chat_messages WHERE doc_id = ?').run(docId)
+  }
+}

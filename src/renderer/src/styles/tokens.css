@@ -1,0 +1,79 @@
+:root {
+  --bg-app: #f6f5f1;
+  --bg-paper: #ffffff;
+  --bg-elevated: #faf9f6;
+  --bg-muted: #eeece5;
+  --bg-hover: #e8e5dc;
+
+  --text-primary: #23221e;
+  --text-secondary: #5c594f;
+  --text-muted: #8a867b;
+
+  --accent: #2f5e4e;
+  --accent-hover: #244a3d;
+  --accent-soft: rgba(47, 94, 78, 0.11);
+  --accent-text: #ffffff;
+
+  --border-subtle: rgba(35, 34, 30, 0.09);
+  --border-strong: rgba(35, 34, 30, 0.18);
+
+  --shadow-paper: 0 2px 18px rgba(35, 34, 30, 0.04), 0 1px 3px rgba(35, 34, 30, 0.05);
+  --shadow-float: 0 10px 32px rgba(24, 23, 20, 0.14), 0 2px 8px rgba(24, 23, 20, 0.08);
+
+  --hl-amber: rgba(245, 194, 66, 0.34);
+  --hl-green: rgba(74, 163, 126, 0.28);
+  --hl-blue: rgba(86, 152, 224, 0.28);
+  --hl-rose: rgba(226, 109, 126, 0.28);
+  --hl-purple: rgba(155, 123, 216, 0.28);
+  --hl-teal: rgba(56, 163, 165, 0.28);
+  --hl-orange: rgba(232, 140, 74, 0.3);
+  --hl-gray: rgba(142, 138, 128, 0.26);
+
+  --danger: #b53d3d;
+  --danger-soft: rgba(181, 61, 61, 0.1);
+
+  --topbar-height: 44px;
+  --left-drawer-width: 300px;
+  --right-drawer-width: 370px;
+  --paper-max-width: 760px;
+  --reader-font-size: 16.5px;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+  --font-serif: "Source Serif 4", "Noto Serif SC", Georgia, "Songti SC", serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+}
+
+[data-theme='dark'] {
+  --bg-app: #141413;
+  --bg-paper: #1b1b19;
+  --bg-elevated: #222220;
+  --bg-muted: #282825;
+  --bg-hover: #30302c;
+
+  --text-primary: #e6e3da;
+  --text-secondary: #b1ada2;
+  --text-muted: #7c7970;
+
+  --accent: #6ab097;
+  --accent-hover: #7ec2aa;
+  --accent-soft: rgba(106, 176, 151, 0.14);
+  --accent-text: #111614;
+
+  --border-subtle: rgba(230, 227, 218, 0.09);
+  --border-strong: rgba(230, 227, 218, 0.18);
+
+  --shadow-paper: 0 4px 24px rgba(0, 0, 0, 0.35), 0 1px 3px rgba(0, 0, 0, 0.25);
+  --shadow-float: 0 12px 36px rgba(0, 0, 0, 0.55), 0 2px 10px rgba(0, 0, 0, 0.35);
+
+  --hl-amber: rgba(230, 178, 56, 0.26);
+  --hl-green: rgba(106, 176, 151, 0.26);
+  --hl-blue: rgba(100, 165, 232, 0.26);
+  --hl-rose: rgba(224, 114, 130, 0.26);
+  --hl-purple: rgba(155, 123, 216, 0.26);
+  --hl-teal: rgba(56, 163, 165, 0.26);
+  --hl-orange: rgba(232, 140, 74, 0.26);
+  --hl-gray: rgba(142, 138, 128, 0.24);
+
+  --danger: #e26d6d;
+  --danger-soft: rgba(226, 109, 109, 0.14);
+}
