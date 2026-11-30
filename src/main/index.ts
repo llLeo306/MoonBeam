@@ -50,6 +50,7 @@ let mainWindow: BrowserWindow | null = null
 let tray: Tray | null = null
 let rendererReady = false
 let isQuitting = false
+let pendingShowAfterReady = false
 const pendingExternalFiles: string[] = extractOpenFilePaths(process.argv)
 
 let dbInstance: LibraryDatabase | null = null
@@ -82,14 +83,30 @@ function applyWindowTheme(win: BrowserWindow | null, theme: 'light' | 'dark'): v
   }
 }
 
+function revealWindow(win: BrowserWindow | null): void {
+  if (!win || win.isDestroyed()) return
+  win.setSkipTaskbar(false)
+  if (!win.isVisible()) win.show()
+  if (win.isMinimized()) win.restore()
+  win.moveTop()
+  win.setAlwaysOnTop(true)
+  win.focus()
+  setTimeout(() => {
+    if (!win.isDestroyed()) {
+      win.setAlwaysOnTop(false)
+    }
+  }, 120).unref()
+}
+
 function showMainWindow(): void {
-  if (!mainWindow || mainWindow.isDestroyed()) {
-    mainWindow = createWindow()
+  if (!app.isReady()) {
+    pendingShowAfterReady = true
     return
   }
-  if (mainWindow.isMinimized()) mainWindow.restore()
-  mainWindow.show()
-  mainWindow.focus()
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    mainWindow = createWindow()
+  }
+  revealWindow(mainWindow)
 }
 
 function quitApp(): void {
@@ -163,7 +180,7 @@ function createWindow(): BrowserWindow {
     height: 840,
     minWidth: 900,
     minHeight: 640,
-    show: false,
+    show: true,
     autoHideMenuBar: true,
     backgroundColor: bgColor,
     titleBarStyle: 'hidden',
@@ -183,7 +200,13 @@ function createWindow(): BrowserWindow {
   })
 
   win.once('ready-to-show', () => {
-    win.show()
+    revealWindow(win)
+  })
+
+  win.webContents.once('did-finish-load', () => {
+    if (!win.isDestroyed() && (!win.isVisible() || win.isMinimized())) {
+      revealWindow(win)
+    }
   })
 
   win.on('enter-full-screen', () => {
@@ -278,8 +301,14 @@ if (!gotLock) {
       onThemeChanged: (theme) => applyWindowTheme(mainWindow, theme)
     })
 
-    createTray()
     mainWindow = createWindow()
+    revealWindow(mainWindow)
+    createTray()
+
+    if (pendingShowAfterReady) {
+      pendingShowAfterReady = false
+      revealWindow(mainWindow)
+    }
 
     app.on('activate', () => {
       showMainWindow()
