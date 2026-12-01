@@ -74,13 +74,6 @@ function applyWindowTheme(win: BrowserWindow | null, theme: 'light' | 'dark'): v
   const isDark = theme === 'dark'
   const bgColor = isDark ? '#141413' : '#f6f5f1'
   win.setBackgroundColor(bgColor)
-  if (typeof win.setTitleBarOverlay === 'function') {
-    win.setTitleBarOverlay({
-      color: bgColor,
-      symbolColor: isDark ? '#c4c0b6' : '#4a4740',
-      height: 44
-    })
-  }
 }
 
 function revealWindow(win: BrowserWindow | null): void {
@@ -184,11 +177,6 @@ function createWindow(): BrowserWindow {
     autoHideMenuBar: true,
     backgroundColor: bgColor,
     titleBarStyle: 'hidden',
-    titleBarOverlay: {
-      color: bgColor,
-      symbolColor: isDark ? '#c4c0b6' : '#4a4740',
-      height: 44
-    },
     title: 'MoonBeam',
     icon: resolveResourcePath('icon.png'),
     webPreferences: {
@@ -215,6 +203,14 @@ function createWindow(): BrowserWindow {
 
   win.on('leave-full-screen', () => {
     if (!win.isDestroyed()) win.webContents.send('window:fullscreen-changed', false)
+  })
+
+  win.on('maximize', () => {
+    if (!win.isDestroyed()) win.webContents.send('window:maximize-changed', true)
+  })
+
+  win.on('unmaximize', () => {
+    if (!win.isDestroyed()) win.webContents.send('window:maximize-changed', false)
   })
 
   win.on('close', (event) => {

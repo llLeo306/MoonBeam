@@ -1,10 +1,11 @@
 import fs from 'node:fs'
 import { safeStorage } from 'electron'
-import { DEFAULT_PROMPTS } from '../shared/defaultPrompts'
+import { DEFAULT_PROMPTS, LEGACY_DEFAULT_PROMPTS } from '../shared/defaultPrompts'
 import type {
   AppSettings,
   AppSettingsUpdate,
   CloseBehavior,
+  CustomModelPreset,
   CustomPrompts,
   PdfLayoutMode,
   SearchProvider
@@ -15,10 +16,15 @@ interface StoredSettings {
   model: string
   fastModel: string
   encryptedApiKey?: string
+  customModelPresets: CustomModelPreset[]
   theme: 'light' | 'dark'
   searchProvider: SearchProvider
   encryptedSearchApiKey?: string
   searxngUrl: string
+  aiSearchBaseUrl: string
+  aiSearchModel: string
+  encryptedAiSearchApiKey?: string
+  aiSearchExtraBody: string
   fontSize: number
   customPrompts: CustomPrompts
   temperature: number
@@ -31,9 +37,13 @@ const DEFAULT_SETTINGS: StoredSettings = {
   baseUrl: 'https://api.openai.com/v1',
   model: 'gpt-4o-mini',
   fastModel: 'gpt-4o-mini',
+  customModelPresets: [],
   theme: 'light',
   searchProvider: 'duckduckgo',
   searxngUrl: 'http://localhost:8080',
+  aiSearchBaseUrl: '',
+  aiSearchModel: '',
+  aiSearchExtraBody: '',
   fontSize: 16.5,
   customPrompts: { ...DEFAULT_PROMPTS },
   temperature: 0.35,
@@ -72,6 +82,44 @@ function maskKey(key: string): string {
   return `${key.slice(0, 4)}••••${key.slice(-4)}`
 }
 
+function sanitizePresets(raw: unknown): CustomModelPreset[] {
+  if (!Array.isArray(raw)) return []
+  const cleaned: CustomModelPreset[] = []
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue
+    const rec = item as Partial<CustomModelPreset>
+    const label = typeof rec.label === 'string' ? rec.label.trim() : ''
+    const baseUrl = typeof rec.baseUrl === 'string' ? rec.baseUrl.trim() : ''
+    const model = typeof rec.model === 'string' ? rec.model.trim() : ''
+    const fastModel = typeof rec.fastModel === 'string' ? rec.fastModel.trim() : model
+    if (!label || !baseUrl) continue
+    cleaned.push({
+      id: typeof rec.id === 'string' && rec.id.trim() ? rec.id.trim() : `preset-${cleaned.length + 1}`,
+      label,
+      baseUrl,
+      model,
+      fastModel: fastModel || model
+    })
+  }
+  return cleaned
+}
+
+function migratePrompts(rawPrompts?: Partial<CustomPrompts>): CustomPrompts {
+  const next: CustomPrompts = { ...DEFAULT_PROMPTS }
+  if (!rawPrompts) return next
+  for (const k of Object.keys(DEFAULT_PROMPTS) as Array<keyof CustomPrompts>) {
+    const val = rawPrompts[k]
+    if (typeof val === 'string' && val.trim() !== '') {
+      if (LEGACY_DEFAULT_PROMPTS[k].includes(val.trim())) {
+        next[k] = DEFAULT_PROMPTS[k]
+      } else {
+        next[k] = val
+      }
+    }
+  }
+  return next
+}
+
 export class SettingsStore {
   private settingsPath: string
   private state: StoredSettings
@@ -83,22 +131,23 @@ export class SettingsStore {
 
   private loadFromDisk(): StoredSettings {
     if (!fs.existsSync(this.settingsPath)) {
-      return { ...DEFAULT_SETTINGS }
+      return { ...DEFAULT_SETTINGS, customPrompts: { ...DEFAULT_PROMPTS } }
     }
     try {
       const raw = JSON.parse(fs.readFileSync(this.settingsPath, 'utf8')) as Partial<StoredSettings>
       return {
         ...DEFAULT_SETTINGS,
         ...raw,
+        customModelPresets: sanitizePresets(raw.customModelPresets),
         theme: raw.theme === 'dark' ? 'dark' : 'light',
+        aiSearchBaseUrl: typeof raw.aiSearchBaseUrl === 'string' ? raw.aiSearchBaseUrl : '',
+        aiSearchModel: typeof raw.aiSearchModel === 'string' ? raw.aiSearchModel : '',
+        aiSearchExtraBody: typeof raw.aiSearchExtraBody === 'string' ? raw.aiSearchExtraBody : '',
         fontSize:
           typeof raw.fontSize === 'number' && raw.fontSize >= 14 && raw.fontSize <= 22
             ? raw.fontSize
             : DEFAULT_SETTINGS.fontSize,
-        customPrompts: {
-          ...DEFAULT_PROMPTS,
-          ...(raw.customPrompts ?? {})
-        },
+        customPrompts: migratePrompts(raw.customPrompts),
         temperature:
           typeof raw.temperature === 'number' && raw.temperature >= 0 && raw.temperature <= 1.5
             ? raw.temperature
@@ -122,17 +171,24 @@ export class SettingsStore {
   getPublicSettings(): AppSettings {
     const apiKey = decryptSecret(this.state.encryptedApiKey)
     const searchApiKey = decryptSecret(this.state.encryptedSearchApiKey)
+    const aiSearchApiKey = decryptSecret(this.state.encryptedAiSearchApiKey)
     return {
       baseUrl: this.state.baseUrl,
       model: this.state.model,
       fastModel: this.state.fastModel,
       hasApiKey: apiKey.length > 0,
       apiKeyPreview: maskKey(apiKey),
+      customModelPresets: this.state.customModelPresets,
       theme: this.state.theme,
       searchProvider: this.state.searchProvider,
       hasSearchApiKey: searchApiKey.length > 0,
       searchApiKeyPreview: maskKey(searchApiKey),
       searxngUrl: this.state.searxngUrl,
+      aiSearchBaseUrl: this.state.aiSearchBaseUrl,
+      aiSearchModel: this.state.aiSearchModel,
+      hasAiSearchApiKey: aiSearchApiKey.length > 0,
+      aiSearchApiKeyPreview: maskKey(aiSearchApiKey),
+      aiSearchExtraBody: this.state.aiSearchExtraBody,
       fontSize: this.state.fontSize,
       customPrompts: { ...DEFAULT_PROMPTS, ...this.state.customPrompts },
       temperature: this.state.temperature,
@@ -150,6 +206,10 @@ export class SettingsStore {
     searchProvider: SearchProvider
     searchApiKey: string
     searxngUrl: string
+    aiSearchBaseUrl: string
+    aiSearchModel: string
+    aiSearchApiKey: string
+    aiSearchExtraBody: string
     temperature: number
     maxTokens: number | null
   } {
@@ -161,6 +221,10 @@ export class SettingsStore {
       searchProvider: this.state.searchProvider,
       searchApiKey: decryptSecret(this.state.encryptedSearchApiKey),
       searxngUrl: this.state.searxngUrl,
+      aiSearchBaseUrl: this.state.aiSearchBaseUrl,
+      aiSearchModel: this.state.aiSearchModel,
+      aiSearchApiKey: decryptSecret(this.state.encryptedAiSearchApiKey),
+      aiSearchExtraBody: this.state.aiSearchExtraBody,
       temperature: this.state.temperature,
       maxTokens: this.state.maxTokens
     }
@@ -177,6 +241,9 @@ export class SettingsStore {
     } else if (patch.apiKey !== undefined && patch.apiKey.trim() !== '') {
       this.state.encryptedApiKey = encryptSecret(patch.apiKey.trim())
     }
+    if (patch.customModelPresets !== undefined) {
+      this.state.customModelPresets = sanitizePresets(patch.customModelPresets)
+    }
     if (patch.theme !== undefined) this.state.theme = patch.theme
     if (patch.searchProvider !== undefined) this.state.searchProvider = patch.searchProvider
     if (patch.clearSearchApiKey) {
@@ -186,6 +253,20 @@ export class SettingsStore {
     }
     if (patch.searxngUrl !== undefined) {
       this.state.searxngUrl = patch.searxngUrl.trim() || DEFAULT_SETTINGS.searxngUrl
+    }
+    if (patch.aiSearchBaseUrl !== undefined) {
+      this.state.aiSearchBaseUrl = patch.aiSearchBaseUrl.trim()
+    }
+    if (patch.aiSearchModel !== undefined) {
+      this.state.aiSearchModel = patch.aiSearchModel.trim()
+    }
+    if (patch.clearAiSearchApiKey) {
+      delete this.state.encryptedAiSearchApiKey
+    } else if (patch.aiSearchApiKey !== undefined && patch.aiSearchApiKey.trim() !== '') {
+      this.state.encryptedAiSearchApiKey = encryptSecret(patch.aiSearchApiKey.trim())
+    }
+    if (patch.aiSearchExtraBody !== undefined) {
+      this.state.aiSearchExtraBody = patch.aiSearchExtraBody.trim()
     }
     if (patch.fontSize !== undefined) {
       this.state.fontSize = Math.min(22, Math.max(14, Number(patch.fontSize)))

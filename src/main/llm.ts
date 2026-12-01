@@ -134,6 +134,13 @@ export class LlmGateway {
             provider: cfg.searchProvider,
             apiKey: cfg.searchApiKey,
             searxngUrl: cfg.searxngUrl,
+            aiSearchBaseUrl: cfg.aiSearchBaseUrl,
+            aiSearchModel: cfg.aiSearchModel,
+            aiSearchApiKey: cfg.aiSearchApiKey,
+            aiSearchExtraBody: cfg.aiSearchExtraBody,
+            fallbackBaseUrl: cfg.baseUrl,
+            fallbackModel: cfg.model,
+            fallbackApiKey: cfg.apiKey,
             signal: controller.signal
           })
           emit({ requestId: req.requestId, type: 'sources', sources })

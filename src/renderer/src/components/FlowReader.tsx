@@ -7,6 +7,8 @@ import type { PopoverSelectionPayload } from './SelectionPopover'
 interface FlowReaderProps {
   docId: string
   format: Exclude<DocFormat, 'pdf'>
+  zoom: number
+  captureMode: boolean
   initialScrollPos: number
   notes: NoteRecord[]
   jumpTarget: { anchor: DocumentAnchor; noteId?: string; nonce: number } | null
@@ -19,9 +21,18 @@ interface FlowReaderProps {
   onScrollSave: (scrollPos: number) => void
 }
 
+interface MarqueeBox {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
 export const FlowReader: React.FC<FlowReaderProps> = ({
   docId,
   format,
+  zoom,
+  captureMode,
   initialScrollPos,
   notes,
   jumpTarget,
@@ -37,10 +48,35 @@ export const FlowReader: React.FC<FlowReaderProps> = ({
   const proseRef = useRef<HTMLDivElement>(null)
   const chunksRef = useRef<DocChunkInput[]>([])
   const hoveredNoteIdRef = useRef<string | null>(null)
+  const dragStartRef = useRef<{ x: number; y: number } | null>(null)
   const [html, setHtml] = useState<string>('')
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [altHeld, setAltHeld] = useState(false)
+  const [marquee, setMarquee] = useState<MarqueeBox | null>(null)
   const scrollTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Alt') setAltHeld(true)
+    }
+    const onKeyUp = (e: KeyboardEvent): void => {
+      if (e.key === 'Alt') setAltHeld(false)
+    }
+    const onBlur = (): void => {
+      setAltHeld(false)
+      dragStartRef.current = null
+      setMarquee(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('keyup', onKeyUp)
+      window.removeEventListener('blur', onBlur)
+    }
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -120,7 +156,116 @@ export const FlowReader: React.FC<FlowReaderProps> = ({
     }, 450)
   }
 
+  const findNearestBlockAnchor = (box: MarqueeBox): { anchor: DocumentAnchor; blockText: string } => {
+    const container = proseRef.current
+    if (!container) {
+      return {
+        anchor: { kind: 'flow', blockIndex: 0, startOffset: 0, endOffset: 0, quote: '' },
+        blockText: ''
+      }
+    }
+    const cx = box.x + box.w / 2
+    const cy = box.y + box.h / 2
+    const blocks = Array.from(container.querySelectorAll('[data-block-index]')) as HTMLElement[]
+    let bestEl: HTMLElement | null = null
+    let bestDist = Number.POSITIVE_INFINITY
+
+    for (const el of blocks) {
+      const r = el.getBoundingClientRect()
+      if (cy >= r.top && cy <= r.bottom && cx >= r.left && cx <= r.right) {
+        bestEl = el
+        break
+      }
+      const dy = cy < r.top ? r.top - cy : cy > r.bottom ? cy - r.bottom : 0
+      const dx = cx < r.left ? r.left - cx : cx > r.right ? cx - r.right : 0
+      const dist = dx + dy
+      if (dist < bestDist) {
+        bestDist = dist
+        bestEl = el
+      }
+    }
+
+    const blockIndex = bestEl ? Number(bestEl.getAttribute('data-block-index') ?? '0') : 0
+    const blockText = (bestEl?.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 120)
+    return {
+      anchor: { kind: 'flow', blockIndex, startOffset: 0, endOffset: 0, quote: '' },
+      blockText
+    }
+  }
+
+  const handleStageMouseDown = (e: React.MouseEvent<HTMLDivElement>): void => {
+    if (e.button !== 0) return
+    if (!captureMode && !e.altKey) return
+    e.preventDefault()
+    e.stopPropagation()
+    dragStartRef.current = { x: e.clientX, y: e.clientY }
+    setMarquee({ x: e.clientX, y: e.clientY, w: 0, h: 0 })
+  }
+
+  const handleStageMouseMove = (e: React.MouseEvent<HTMLDivElement>): void => {
+    if (!dragStartRef.current) return
+    const start = dragStartRef.current
+    setMarquee({
+      x: Math.min(start.x, e.clientX),
+      y: Math.min(start.y, e.clientY),
+      w: Math.abs(e.clientX - start.x),
+      h: Math.abs(e.clientY - start.y)
+    })
+  }
+
+  const handleStageMouseUp = async (e: React.MouseEvent<HTMLDivElement>): Promise<void> => {
+    if (!dragStartRef.current) return
+    const start = dragStartRef.current
+    dragStartRef.current = null
+    const box: MarqueeBox = {
+      x: Math.min(start.x, e.clientX),
+      y: Math.min(start.y, e.clientY),
+      w: Math.abs(e.clientX - start.x),
+      h: Math.abs(e.clientY - start.y)
+    }
+    setMarquee(null)
+    if (box.w < 16 || box.h < 16) return
+
+    // Wait two frames so marquee border disappears cleanly before capturing page pixels
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    )
+
+    const captured = await window.api.capturePageRegion({
+      x: box.x,
+      y: box.y,
+      width: box.w,
+      height: box.h
+    })
+
+    const { anchor, blockText } = findNearestBlockAnchor(box)
+    if (anchor.kind === 'flow') {
+      anchor.imagePath = captured.imagePath
+    }
+    const chunks = chunksRef.current
+    const surrounding = blockText
+      ? extractSurroundingContext(chunks, blockText, 'explain')
+      : ''
+
+    onSelect({
+      kind: 'capture',
+      quote: '',
+      imagePath: captured.imagePath,
+      imageDataUrl: captured.dataUrl,
+      anchor,
+      surroundingTranslate: surrounding,
+      surroundingExplain: surrounding,
+      rect: {
+        left: box.x,
+        top: box.y,
+        right: box.x + box.w,
+        bottom: box.y + box.h
+      }
+    })
+  }
+
   const handleMouseUp = (): void => {
+    if (dragStartRef.current || captureMode || altHeld) return
     const container = proseRef.current
     if (!container) return
     const sel = window.getSelection()
@@ -145,6 +290,7 @@ export const FlowReader: React.FC<FlowReaderProps> = ({
   }
 
   const handleClick = (e: React.MouseEvent<HTMLDivElement>): void => {
+    if (captureMode || altHeld) return
     const target = e.target as HTMLElement
     const mark = target.closest('mark[data-note-id]') as HTMLElement | null
     if (mark) {
@@ -164,7 +310,7 @@ export const FlowReader: React.FC<FlowReaderProps> = ({
   }
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>): void => {
-    if (e.buttons !== 0) return
+    if (e.buttons !== 0 || captureMode || altHeld) return
     const mark = (e.target as HTMLElement).closest('mark[data-note-id]') as HTMLElement | null
     if (mark) {
       const noteId = mark.getAttribute('data-note-id')
@@ -189,9 +335,28 @@ export const FlowReader: React.FC<FlowReaderProps> = ({
     }
   }
 
+  const isMarqueeActive = captureMode || altHeld
+  const clampedWidthScale = Math.max(0.85, Math.min(1.45, zoom))
+
   return (
-    <div ref={stageRef} className="reader-stage" onScroll={handleScroll}>
-      <article className="paper-sheet">
+    <div
+      ref={stageRef}
+      className={`reader-stage flow-capture-stage ${isMarqueeActive ? 'capture-mode' : ''}`}
+      onScroll={handleScroll}
+      onMouseDown={handleStageMouseDown}
+      onMouseMove={handleStageMouseMove}
+      onMouseUp={(e) => void handleStageMouseUp(e)}
+    >
+      {isMarqueeActive && (
+        <div className="pdf-capture-hint">
+          拖拽框选区域以翻译或解释截图内容（Esc 取消）
+        </div>
+      )}
+
+      <article
+        className="paper-sheet"
+        style={{ maxWidth: Math.round(760 * clampedWidthScale) }}
+      >
         {loading ? (
           <div style={{ color: 'var(--text-muted)', padding: '32px 0' }}>正在排版文档…</div>
         ) : loadError ? (
@@ -200,6 +365,7 @@ export const FlowReader: React.FC<FlowReaderProps> = ({
           <div
             ref={proseRef}
             className="prose-paper"
+            style={{ fontSize: `calc(var(--reader-font-size, 16.5px) * ${zoom})` }}
             onMouseUp={handleMouseUp}
             onClick={handleClick}
             onMouseMove={handleMouseMove}
@@ -207,6 +373,18 @@ export const FlowReader: React.FC<FlowReaderProps> = ({
           />
         )}
       </article>
+
+      {marquee && (
+        <div
+          className="flow-marquee"
+          style={{
+            left: marquee.x,
+            top: marquee.y,
+            width: marquee.w,
+            height: marquee.h
+          }}
+        />
+      )}
     </div>
   )
 }

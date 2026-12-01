@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { FileText, RefreshCw, Sparkles, Trash2, Upload } from 'lucide-react'
+import { ChevronDown, ChevronRight, FileText, RefreshCw, Sparkles, Trash2, Upload } from 'lucide-react'
 import type { CustomPrompts, DocChunk, DocumentRecord, TocItem } from '../../../shared/types'
 import {
   buildMapOutlineSegmentMessages,
@@ -85,12 +85,14 @@ export const LeftDrawer: React.FC<LeftDrawerProps> = ({
   const [progressLabel, setProgressLabel] = useState('')
   const [streamingOutline, setStreamingOutline] = useState('')
   const [outlineError, setOutlineError] = useState<string | null>(null)
+  const [outlineCollapsed, setOutlineCollapsed] = useState(false)
 
   useEffect(() => {
     setStreamingOutline('')
     setOutlineError(null)
     setGenerating(false)
     setProgressLabel('')
+    setOutlineCollapsed(false)
   }, [activeDoc?.id])
 
   const handleGenerateOutline = async (): Promise<void> => {
@@ -103,6 +105,7 @@ export const LeftDrawer: React.FC<LeftDrawerProps> = ({
     setGenerating(true)
     setOutlineError(null)
     setStreamingOutline('')
+    setOutlineCollapsed(false)
 
     try {
       const totalChars = chunks.reduce((sum, c) => sum + c.content.length, 0)
@@ -204,24 +207,53 @@ export const LeftDrawer: React.FC<LeftDrawerProps> = ({
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    marginBottom: 8
+                    gap: 6,
+                    marginBottom:
+                      outlineCollapsed && !generating && !progressLabel && !outlineError ? 0 : 8
                   }}
                 >
-                  <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--accent)' }}>
-                    全文导读
-                  </span>
                   <button
-                    className="btn-secondary btn-sm"
-                    onClick={() => void handleGenerateOutline()}
-                    disabled={generating}
+                    onClick={() => displayedOutline && setOutlineCollapsed((v) => !v)}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                      color: 'var(--accent)',
+                      padding: 0,
+                      cursor: displayedOutline ? 'pointer' : 'default'
+                    }}
+                    title={displayedOutline ? (outlineCollapsed ? '展开全文导读' : '收起全文导读') : undefined}
                   >
-                    {generating ? (
-                      <RefreshCw size={12} />
-                    ) : (
-                      <Sparkles size={12} />
-                    )}
-                    <span>{displayedOutline ? '重新生成' : '生成脉络'}</span>
+                    {displayedOutline &&
+                      (outlineCollapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />)}
+                    <span>全文导读</span>
                   </button>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                    {displayedOutline && (
+                      <button
+                        className="icon-btn"
+                        style={{ height: 26, fontSize: 11.5, padding: '0 6px' }}
+                        onClick={() => setOutlineCollapsed((v) => !v)}
+                        title={outlineCollapsed ? '展开导读' : '折叠导读'}
+                      >
+                        {outlineCollapsed ? '展开' : '折叠'}
+                      </button>
+                    )}
+                    <button
+                      className="btn-secondary btn-sm"
+                      onClick={() => void handleGenerateOutline()}
+                      disabled={generating}
+                    >
+                      {generating ? (
+                        <RefreshCw size={12} />
+                      ) : (
+                        <Sparkles size={12} />
+                      )}
+                      <span>{displayedOutline ? '重新生成' : '生成脉络'}</span>
+                    </button>
+                  </div>
                 </div>
 
                 {progressLabel && (
@@ -236,13 +268,14 @@ export const LeftDrawer: React.FC<LeftDrawerProps> = ({
                   </div>
                 )}
 
-                {displayedOutline ? (
-                  <MarkdownView content={displayedOutline} />
-                ) : (
-                  <div style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.6 }}>
-                    提炼文档主旨与章节结构。
-                  </div>
-                )}
+                {!outlineCollapsed &&
+                  (displayedOutline ? (
+                    <MarkdownView content={displayedOutline} />
+                  ) : (
+                    <div style={{ fontSize: 12.5, color: 'var(--text-muted)', lineHeight: 1.6 }}>
+                      提炼文档主旨与章节结构。
+                    </div>
+                  ))}
               </div>
 
               {/* Document TOC */}

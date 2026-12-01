@@ -235,7 +235,7 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
           className={`drawer-tab-btn ${activeTab === 'tutor' ? 'active' : ''}`}
           onClick={() => onTabChange('tutor')}
         >
-          助教
+          问答
         </button>
         <button
           className={`drawer-tab-btn ${activeTab === 'notes' ? 'active' : ''}`}
@@ -515,7 +515,7 @@ export const RightDrawer: React.FC<RightDrawerProps> = ({
                   >
                     {attachedContext.quoteText
                       ? `引用：${attachedContext.quoteText}`
-                      : '已附带 PDF 框选截图'}
+                      : '已附带框选截图'}
                   </span>
                 </div>
                 <button onClick={onClearAttachedContext} title="移除引用">

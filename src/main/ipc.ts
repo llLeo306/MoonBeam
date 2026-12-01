@@ -11,6 +11,7 @@ import type {
   DocumentRecord,
   ImportResult,
   LlmStreamRequest,
+  PageRegionRect,
   UpdateNoteInput
 } from '../shared/types'
 import type { LibraryDatabase } from './db'
@@ -222,6 +223,27 @@ export function registerIpcHandlers(deps: RegisterIpcDeps): void {
     return relPath
   })
 
+  ipcMain.handle('capture:page-region', async (_e, rect: PageRegionRect) => {
+    const win = getMainWindow()
+    if (!win || win.isDestroyed()) {
+      throw new Error('主窗口不可用，无法截取画面')
+    }
+    const x = Math.max(0, Math.round(rect.x))
+    const y = Math.max(0, Math.round(rect.y))
+    const width = Math.max(1, Math.round(rect.width))
+    const height = Math.max(1, Math.round(rect.height))
+    const img = await win.webContents.capturePage({ x, y, width, height })
+    const png = img.toPNG()
+    const captureId = crypto.randomUUID()
+    const relPath = path.join('captures', `${captureId}.png`).replace(/\\/g, '/')
+    const absPath = path.join(paths.capturesDir, `${captureId}.png`)
+    fs.writeFileSync(absPath, png)
+    return {
+      imagePath: relPath,
+      dataUrl: `data:image/png;base64,${png.toString('base64')}`
+    }
+  })
+
   ipcMain.handle('note:list', (_e, docId: string) => db.listNotes(docId))
   ipcMain.handle('note:create', (_e, input: CreateNoteInput) => db.createNote(input))
   ipcMain.handle('note:update', (_e, input: UpdateNoteInput) => db.updateNote(input))
@@ -291,6 +313,32 @@ export function registerIpcHandlers(deps: RegisterIpcDeps): void {
     const next = !win.isFullScreen()
     win.setFullScreen(next)
     return next
+  })
+
+  ipcMain.handle('window:minimize', () => {
+    const win = getMainWindow()
+    if (win && !win.isDestroyed()) win.minimize()
+  })
+
+  ipcMain.handle('window:toggle-maximize', () => {
+    const win = getMainWindow()
+    if (!win || win.isDestroyed()) return false
+    if (win.isMaximized()) {
+      win.unmaximize()
+      return false
+    }
+    win.maximize()
+    return true
+  })
+
+  ipcMain.handle('window:close', () => {
+    const win = getMainWindow()
+    if (win && !win.isDestroyed()) win.close()
+  })
+
+  ipcMain.handle('window:is-maximized', () => {
+    const win = getMainWindow()
+    return Boolean(win && !win.isDestroyed() && win.isMaximized())
   })
 
   ipcMain.handle('app:renderer-ready', () => {

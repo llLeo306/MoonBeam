@@ -8,6 +8,7 @@ import type {
   DocumentRecord,
   LlmStreamEvent,
   LlmStreamRequest,
+  PageRegionRect,
   UpdateNoteInput
 } from '../shared/types'
 
@@ -30,6 +31,7 @@ const api: BanduApi = {
 
   // Captures
   saveCapture: (dataUrl: string) => ipcRenderer.invoke('capture:save', dataUrl),
+  capturePageRegion: (rect: PageRegionRect) => ipcRenderer.invoke('capture:page-region', rect),
 
   // Notes
   listNotes: (docId: string) => ipcRenderer.invoke('note:list', docId),
@@ -52,6 +54,10 @@ const api: BanduApi = {
   openDataDir: () => ipcRenderer.invoke('settings:open-data-dir'),
   openExternal: (url: string) => ipcRenderer.invoke('shell:open-external', url),
   toggleFullscreen: () => ipcRenderer.invoke('window:toggle-fullscreen'),
+  minimizeWindow: () => ipcRenderer.invoke('window:minimize'),
+  toggleMaximizeWindow: () => ipcRenderer.invoke('window:toggle-maximize'),
+  closeWindow: () => ipcRenderer.invoke('window:close'),
+  isWindowMaximized: () => ipcRenderer.invoke('window:is-maximized'),
   getPathForFile: (file: File) => webUtils.getPathForFile(file),
 
   // LLM Streaming
@@ -85,6 +91,15 @@ const api: BanduApi = {
     ipcRenderer.on('window:fullscreen-changed', handler)
     return () => {
       ipcRenderer.removeListener('window:fullscreen-changed', handler)
+    }
+  },
+  onMaximizeChanged: (callback: (isMaximized: boolean) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, flag: boolean): void => {
+      callback(flag)
+    }
+    ipcRenderer.on('window:maximize-changed', handler)
+    return () => {
+      ipcRenderer.removeListener('window:maximize-changed', handler)
     }
   },
   onTriggerImport: (callback: () => void) => {

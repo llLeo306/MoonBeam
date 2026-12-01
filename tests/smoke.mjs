@@ -173,7 +173,7 @@ test('Generated resources/icon.png is transparent RGBA with zero corner backgrou
   assert.equal(raw[4], 0, 'Corner pixel alpha must be 0 (transparent background)')
 })
 
-test('Shared 8 highlight colors and 5 default AI prompts exist', () => {
+test('Shared 8 highlight colors, concise default AI prompts, search providers, and window IPC exist', () => {
   const colorsSrc = fs.readFileSync(path.resolve('src/shared/highlightColors.ts'), 'utf8')
   for (const id of ['amber', 'green', 'blue', 'rose', 'purple', 'teal', 'orange', 'gray']) {
     assert.ok(colorsSrc.includes(`id: '${id}'`), `Missing highlight color: ${id}`)
@@ -182,5 +182,15 @@ test('Shared 8 highlight colors and 5 default AI prompts exist', () => {
   const promptsSrc = fs.readFileSync(path.resolve('src/shared/defaultPrompts.ts'), 'utf8')
   for (const key of ['translate:', 'explain:', 'vision:', 'ask:', 'outline:']) {
     assert.ok(promptsSrc.includes(key), `Missing default prompt key: ${key}`)
+  }
+  assert.ok(promptsSrc.includes('仅输出选中内容的译文'), 'Translate prompt should be concise and translation-only')
+
+  const searchSrc = fs.readFileSync(path.resolve('src/main/search.ts'), 'utf8')
+  assert.ok(searchSrc.includes("case 'baidu':"), 'Baidu search provider should be wired')
+  assert.ok(searchSrc.includes("case 'custom-ai':"), 'Custom AI search provider should be wired')
+
+  const ipcSrc = fs.readFileSync(path.resolve('src/main/ipc.ts'), 'utf8')
+  for (const ch of ['capture:page-region', 'window:minimize', 'window:toggle-maximize', 'window:close']) {
+    assert.ok(ipcSrc.includes(ch), `Missing IPC handler: ${ch}`)
   }
 })

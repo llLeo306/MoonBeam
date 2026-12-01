@@ -360,10 +360,10 @@ export const SelectionPopover: React.FC<SelectionPopoverProps> = ({
             <button
               className={`popover-action-btn ${mode === 'vision' ? 'active' : ''}`}
               onClick={() => void runInitialAction('vision')}
-              title="识别公式或图表"
+              title="识别并解释截图内容"
             >
-              <span className="popover-action-badge">图</span>
-              <span>解释公式 / 图表</span>
+              <span className="popover-action-badge">释</span>
+              <span>解释</span>
             </button>
           </>
         )}
@@ -507,7 +507,7 @@ export const SelectionPopover: React.FC<SelectionPopoverProps> = ({
                 className="icon-btn"
                 style={{ height: 28, padding: '0 7px' }}
                 onClick={handleMoveSidebar}
-                title="移至右侧助教面板继续长对话"
+                title="移至右侧问答面板继续长对话"
               >
                 <PanelRight size={14} />
               </button>

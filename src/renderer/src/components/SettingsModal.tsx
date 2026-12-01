@@ -1,10 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { CheckCircle2, FolderOpen, RotateCcw, X, XCircle } from 'lucide-react'
+import { CheckCircle2, FolderOpen, Plus, RotateCcw, X, XCircle } from 'lucide-react'
 import { DEFAULT_PROMPTS, PROMPT_META } from '../../../shared/defaultPrompts'
 import type {
   AppSettings,
   AppSettingsUpdate,
   CloseBehavior,
+  CustomModelPreset,
   CustomPrompts,
   PdfLayoutMode,
   SearchProvider,
@@ -18,12 +19,31 @@ interface SettingsModalProps {
   onSave: (patch: AppSettingsUpdate) => Promise<void>
 }
 
-const PRESETS = [
+interface ModelPresetOption {
+  label: string
+  baseUrl: string
+  model: string
+  fastModel: string
+}
+
+const BUILTIN_PRESETS: ModelPresetOption[] = [
   {
     label: 'OpenAI',
     baseUrl: 'https://api.openai.com/v1',
     model: 'gpt-4o',
     fastModel: 'gpt-4o-mini'
+  },
+  {
+    label: 'Google Gemini',
+    baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    model: 'gemini-2.5-flash',
+    fastModel: 'gemini-2.5-flash-lite'
+  },
+  {
+    label: 'OpenRouter',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    model: 'anthropic/claude-sonnet-4',
+    fastModel: 'openai/gpt-4o-mini'
   },
   {
     label: 'DeepSeek',
@@ -32,16 +52,52 @@ const PRESETS = [
     fastModel: 'deepseek-chat'
   },
   {
+    label: '通义千问',
+    baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    model: 'qwen-vl-max',
+    fastModel: 'qwen-plus'
+  },
+  {
+    label: '智谱 GLM',
+    baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
+    model: 'glm-4v-plus',
+    fastModel: 'glm-4-flash'
+  },
+  {
+    label: 'Kimi',
+    baseUrl: 'https://api.moonshot.cn/v1',
+    model: 'moonshot-v1-auto',
+    fastModel: 'moonshot-v1-8k'
+  },
+  {
+    label: '火山方舟',
+    baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+    model: 'doubao-1-5-vision-pro-32k',
+    fastModel: 'doubao-1-5-lite-32k'
+  },
+  {
     label: '硅基流动',
     baseUrl: 'https://api.siliconflow.cn/v1',
     model: 'Qwen/Qwen2.5-VL-72B-Instruct',
     fastModel: 'Qwen/Qwen2.5-7B-Instruct'
   },
   {
+    label: 'Groq',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    model: 'llama-3.3-70b-versatile',
+    fastModel: 'llama-3.1-8b-instant'
+  },
+  {
     label: '本地 Ollama',
     baseUrl: 'http://127.0.0.1:11434/v1',
     model: 'qwen2.5:14b',
     fastModel: 'qwen2.5:7b'
+  },
+  {
+    label: 'LM Studio',
+    baseUrl: 'http://127.0.0.1:1234/v1',
+    model: 'local-model',
+    fastModel: 'local-model'
   }
 ]
 
@@ -58,9 +114,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [model, setModel] = useState(settings.model)
   const [fastModel, setFastModel] = useState(settings.fastModel)
   const [apiKeyInput, setApiKeyInput] = useState('')
+  const [customPresets, setCustomPresets] = useState<CustomModelPreset[]>(
+    settings.customModelPresets ?? []
+  )
+  const [addingPreset, setAddingPreset] = useState(false)
+  const [newPresetLabel, setNewPresetLabel] = useState('')
+
   const [searchProvider, setSearchProvider] = useState<SearchProvider>(settings.searchProvider)
   const [searchApiKeyInput, setSearchApiKeyInput] = useState('')
   const [searxngUrl, setSearxngUrl] = useState(settings.searxngUrl)
+  const [aiSearchBaseUrl, setAiSearchBaseUrl] = useState(settings.aiSearchBaseUrl)
+  const [aiSearchModel, setAiSearchModel] = useState(settings.aiSearchModel)
+  const [aiSearchApiKeyInput, setAiSearchApiKeyInput] = useState('')
+  const [aiSearchExtraBody, setAiSearchExtraBody] = useState(settings.aiSearchExtraBody)
+
   const [fontSize, setFontSize] = useState(settings.fontSize)
   const [pdfLayoutMode, setPdfLayoutMode] = useState<PdfLayoutMode>(settings.pdfLayoutMode)
   const [closeBehavior, setCloseBehavior] = useState<CloseBehavior>(settings.closeBehavior)
@@ -83,9 +150,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setModel(settings.model)
     setFastModel(settings.fastModel)
     setApiKeyInput('')
+    setCustomPresets(settings.customModelPresets ?? [])
+    setAddingPreset(false)
+    setNewPresetLabel('')
     setSearchProvider(settings.searchProvider)
     setSearchApiKeyInput('')
     setSearxngUrl(settings.searxngUrl)
+    setAiSearchBaseUrl(settings.aiSearchBaseUrl ?? '')
+    setAiSearchModel(settings.aiSearchModel ?? '')
+    setAiSearchApiKeyInput('')
+    setAiSearchExtraBody(settings.aiSearchExtraBody ?? '')
     setFontSize(settings.fontSize)
     setPdfLayoutMode(settings.pdfLayoutMode)
     setCloseBehavior(settings.closeBehavior)
@@ -97,6 +171,30 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   }, [open, settings])
 
   if (!open) return null
+
+  const normalizedUrl = baseUrl.trim().replace(/\/+$/, '')
+  const matchedBuiltin = BUILTIN_PRESETS.some(
+    (p) => p.baseUrl.replace(/\/+$/, '') === normalizedUrl
+  )
+  const matchedCustom = customPresets.some(
+    (p) => p.baseUrl.replace(/\/+$/, '') === normalizedUrl
+  )
+  const isCustomActive = !matchedBuiltin && !matchedCustom
+
+  const handleAddCustomPreset = (): void => {
+    const label = newPresetLabel.trim() || `自定义 ${customPresets.length + 1}`
+    if (!baseUrl.trim()) return
+    const created: CustomModelPreset = {
+      id: `custom-${Date.now()}`,
+      label,
+      baseUrl: baseUrl.trim(),
+      model: model.trim(),
+      fastModel: fastModel.trim() || model.trim()
+    }
+    setCustomPresets((prev) => [...prev, created])
+    setNewPresetLabel('')
+    setAddingPreset(false)
+  }
 
   const handleTest = async (): Promise<void> => {
     setTesting(true)
@@ -124,9 +222,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         model,
         fastModel,
         ...(apiKeyInput.trim() ? { apiKey: apiKeyInput.trim() } : {}),
+        customModelPresets: customPresets,
         searchProvider,
         ...(searchApiKeyInput.trim() ? { searchApiKey: searchApiKeyInput.trim() } : {}),
         searxngUrl,
+        aiSearchBaseUrl,
+        aiSearchModel,
+        ...(aiSearchApiKeyInput.trim() ? { aiSearchApiKey: aiSearchApiKeyInput.trim() } : {}),
+        aiSearchExtraBody,
         fontSize,
         pdfLayoutMode,
         closeBehavior,
@@ -156,7 +259,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     >
       <div
         className="modal-panel"
-        style={{ maxWidth: 620 }}
+        style={{ maxWidth: 640 }}
         onMouseDown={(e) => {
           mouseDownOnBackdropRef.current = false
           e.stopPropagation()
@@ -195,20 +298,92 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           {tab === 'model' && (
             <section>
               <div className="preset-chips">
-                {PRESETS.map((p) => (
-                  <button
-                    key={p.label}
-                    className="preset-chip"
-                    onClick={() => {
-                      setBaseUrl(p.baseUrl)
-                      setModel(p.model)
-                      setFastModel(p.fastModel)
-                    }}
-                  >
-                    {p.label}
-                  </button>
-                ))}
+                {BUILTIN_PRESETS.map((p) => {
+                  const active = p.baseUrl.replace(/\/+$/, '') === normalizedUrl
+                  return (
+                    <button
+                      key={p.label}
+                      className={`preset-chip ${active ? 'active' : ''}`}
+                      onClick={() => {
+                        setBaseUrl(p.baseUrl)
+                        setModel(p.model)
+                        setFastModel(p.fastModel)
+                      }}
+                    >
+                      {p.label}
+                    </button>
+                  )
+                })}
+
+                {customPresets.map((p) => {
+                  const active = p.baseUrl.replace(/\/+$/, '') === normalizedUrl && p.model === model.trim()
+                  return (
+                    <span key={p.id} className={`preset-chip ${active ? 'active' : ''}`}>
+                      <button
+                        onClick={() => {
+                          setBaseUrl(p.baseUrl)
+                          setModel(p.model)
+                          setFastModel(p.fastModel)
+                        }}
+                      >
+                        {p.label}
+                      </button>
+                      <button
+                        className="preset-chip-del"
+                        onClick={() =>
+                          setCustomPresets((prev) => prev.filter((item) => item.id !== p.id))
+                        }
+                        title="删除此预设"
+                        aria-label="删除预设"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  )
+                })}
+
+                <button
+                  className={`preset-chip ${isCustomActive ? 'active' : ''}`}
+                  onClick={() => setAddingPreset((v) => !v)}
+                  title="手动填写下方 Base URL 与模型，或保存为常用预设"
+                >
+                  <Plus size={11} />
+                  <span>自定义</span>
+                </button>
               </div>
+
+              {addingPreset && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    marginBottom: 10,
+                    padding: '8px 10px',
+                    borderRadius: 8,
+                    background: 'var(--bg-elevated)',
+                    border: '1px solid var(--border-subtle)'
+                  }}
+                >
+                  <input
+                    className="form-input"
+                    style={{ padding: '5px 8px', fontSize: 12.5 }}
+                    placeholder="输入自定义预设名称（如：公司网关 / 中转站）"
+                    value={newPresetLabel}
+                    onChange={(e) => setNewPresetLabel(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') handleAddCustomPreset()
+                    }}
+                  />
+                  <button
+                    className="btn-primary btn-sm"
+                    style={{ flexShrink: 0 }}
+                    onClick={handleAddCustomPreset}
+                  >
+                    存为预设
+                  </button>
+                </div>
+              )}
 
               <div className="form-field">
                 <label className="form-label">Base URL</label>
@@ -230,7 +405,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   placeholder={
                     settings.hasApiKey
                       ? `已保存 (${settings.apiKeyPreview})，留空保持不变`
-                      : '输入 API Key'
+                      : '输入 API Key（本地 Ollama / LM Studio 可留空）'
                   }
                 />
               </div>
@@ -395,12 +570,92 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     onChange={(e) => setSearchProvider(e.target.value as SearchProvider)}
                   >
                     <option value="duckduckgo">DuckDuckGo</option>
+                    <option value="baidu">百度搜索</option>
+                    <option value="custom-ai">自定义 AI 搜索引擎</option>
                     <option value="tavily">Tavily</option>
                     <option value="serper">Serper</option>
                     <option value="bocha">博查 (Bocha)</option>
                     <option value="searxng">SearXNG</option>
                   </select>
                 </div>
+
+                {searchProvider === 'baidu' && (
+                  <div className="form-field">
+                    <label className="form-label">百度千帆 AI Search Key（可选，留空走百度网页检索）</label>
+                    <input
+                      type="password"
+                      className="form-input"
+                      value={searchApiKeyInput}
+                      onChange={(e) => setSearchApiKeyInput(e.target.value)}
+                      placeholder={
+                        settings.hasSearchApiKey
+                          ? `已保存 (${settings.searchApiKeyPreview})，留空保持不变`
+                          : '留空直接使用百度网页搜索，或填写千帆 Bearer Key'
+                      }
+                    />
+                  </div>
+                )}
+
+                {searchProvider === 'custom-ai' && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: 8,
+                      padding: 10,
+                      borderRadius: 9,
+                      background: 'var(--bg-elevated)',
+                      border: '1px solid var(--border-subtle)',
+                      marginBottom: 10
+                    }}
+                  >
+                    <div className="form-field" style={{ marginBottom: 0 }}>
+                      <label className="form-label">AI 搜索接口 Base URL（留空复用主力模型地址）</label>
+                      <input
+                        className="form-input"
+                        value={aiSearchBaseUrl}
+                        onChange={(e) => setAiSearchBaseUrl(e.target.value)}
+                        placeholder="https://api.perplexity.ai"
+                      />
+                    </div>
+
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                      <div className="form-field" style={{ marginBottom: 0 }}>
+                        <label className="form-label">AI 搜索模型（留空复用主力模型）</label>
+                        <input
+                          className="form-input"
+                          value={aiSearchModel}
+                          onChange={(e) => setAiSearchModel(e.target.value)}
+                          placeholder="sonar / qwen-plus"
+                        />
+                      </div>
+                      <div className="form-field" style={{ marginBottom: 0 }}>
+                        <label className="form-label">AI 搜索 API Key（留空复用主力 Key）</label>
+                        <input
+                          type="password"
+                          className="form-input"
+                          value={aiSearchApiKeyInput}
+                          onChange={(e) => setAiSearchApiKeyInput(e.target.value)}
+                          placeholder={
+                            settings.hasAiSearchApiKey
+                              ? `已保存 (${settings.aiSearchApiKeyPreview})`
+                              : '可选独立密钥'
+                          }
+                        />
+                      </div>
+                    </div>
+
+                    <div className="form-field" style={{ marginBottom: 0 }}>
+                      <label className="form-label">附加请求参数 JSON（可选）</label>
+                      <input
+                        className="form-input"
+                        value={aiSearchExtraBody}
+                        onChange={(e) => setAiSearchExtraBody(e.target.value)}
+                        placeholder='例如：{"enable_search": true}'
+                      />
+                    </div>
+                  </div>
+                )}
 
                 {(searchProvider === 'tavily' ||
                   searchProvider === 'serper' ||

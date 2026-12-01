@@ -28,11 +28,17 @@ const DEFAULT_SETTINGS: AppSettings = {
   fastModel: 'gpt-4o-mini',
   hasApiKey: false,
   apiKeyPreview: '',
+  customModelPresets: [],
   theme: 'light',
   searchProvider: 'duckduckgo',
   hasSearchApiKey: false,
   searchApiKeyPreview: '',
   searxngUrl: 'http://localhost:8080',
+  aiSearchBaseUrl: '',
+  aiSearchModel: '',
+  hasAiSearchApiKey: false,
+  aiSearchApiKeyPreview: '',
+  aiSearchExtraBody: '',
   fontSize: 16.5,
   customPrompts: { ...DEFAULT_PROMPTS },
   temperature: 0.35,
@@ -50,7 +56,7 @@ export const App: React.FC = () => {
   const [chunks, setChunks] = useState<DocChunk[]>([])
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS)
 
-  // Default: paper-first, both drawers collapsed (§1.2 & §2.1)
+  // Default: paper-first, both drawers collapsed
   const [leftOpen, setLeftOpen] = useState(false)
   const [rightOpen, setRightOpen] = useState(false)
   const [leftTab, setLeftTab] = useState<'outline' | 'docs'>('outline')
@@ -60,13 +66,15 @@ export const App: React.FC = () => {
   const [attachedTutorContext, setAttachedTutorContext] = useState<AttachedTutorContext | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [isFullscreen, setIsFullscreen] = useState(false)
+  const [isMaximized, setIsMaximized] = useState(false)
   const [topbarRevealed, setTopbarRevealed] = useState(false)
 
-  // PDF Controls
+  // Zoom & Capture Controls (PDF + Flow documents)
   const [pdfPage, setPdfPage] = useState(1)
   const [pdfTotalPages, setPdfTotalPages] = useState(0)
   const [pdfZoom, setPdfZoom] = useState(1.2)
-  const [pdfCaptureMode, setPdfCaptureMode] = useState(false)
+  const [flowZoom, setFlowZoom] = useState(1.0)
+  const [captureMode, setCaptureMode] = useState(false)
   const [pdfPageJump, setPdfPageJump] = useState<{ page: number; nonce: number } | null>(null)
 
   const [jumpTarget, setJumpTarget] = useState<{
@@ -145,7 +153,7 @@ export const App: React.FC = () => {
     setChunks([])
     setPdfPage(1)
     setPdfTotalPages(0)
-    setPdfCaptureMode(false)
+    setCaptureMode(false)
   }, [])
 
   const openDoc = useCallback(
@@ -180,12 +188,14 @@ export const App: React.FC = () => {
   // Initial boot
   useEffect(() => {
     void (async () => {
-      const [loadedSettings, list] = await Promise.all([
+      const [loadedSettings, list, maximized] = await Promise.all([
         window.api.getSettings(),
-        window.api.listDocuments()
+        window.api.listDocuments(),
+        window.api.isWindowMaximized()
       ])
       setSettings(loadedSettings)
       setDocs(list)
+      setIsMaximized(maximized)
       if (list.length > 0) {
         await openDoc(list[0])
       }
@@ -200,6 +210,9 @@ export const App: React.FC = () => {
       setIsFullscreen(fs)
       if (!fs) setTopbarRevealed(false)
     })
+    const unsubMax = window.api.onMaximizeChanged((max) => {
+      setIsMaximized(max)
+    })
     const unsubImport = window.api.onTriggerImport(() => {
       void handleImportDialog()
     })
@@ -207,6 +220,7 @@ export const App: React.FC = () => {
     return () => {
       unsubOpen()
       unsubFs()
+      unsubMax()
       unsubImport()
     }
   }, [handleImportDialog, openDoc, refreshLibrary])
@@ -310,11 +324,13 @@ export const App: React.FC = () => {
 
   const handleToggleTheme = useCallback(async () => {
     const next = settings.theme === 'light' ? 'dark' : 'light'
+    document.documentElement.setAttribute('data-theme', next)
+    setSettings((prev) => ({ ...prev, theme: next }))
     const updated = await window.api.saveSettings({ theme: next })
     setSettings(updated)
   }, [settings.theme])
 
-  // Global keyboard shortcuts (§2.3)
+  // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
       if (e.ctrlKey && e.key.toLowerCase() === 'b') {
@@ -336,14 +352,14 @@ export const App: React.FC = () => {
           setSelection(null)
         } else if (hoveredNote) {
           setHoveredNote(null)
-        } else if (pdfCaptureMode) {
-          setPdfCaptureMode(false)
+        } else if (captureMode) {
+          setCaptureMode(false)
         }
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [handleImportDialog, hoveredNote, pdfCaptureMode, selection, settingsOpen])
+  }, [captureMode, handleImportDialog, hoveredNote, selection, settingsOpen])
 
   // Drag & drop files or folders from Windows Explorer
   const handleDragEnter = (e: React.DragEvent): void => {
@@ -391,6 +407,8 @@ export const App: React.FC = () => {
     }
   }
 
+  const isPdf = activeDoc?.format === 'pdf'
+
   return (
     <div
       className={`app-shell ${isFullscreen ? 'is-fullscreen' : ''} ${
@@ -419,19 +437,26 @@ export const App: React.FC = () => {
           rightOpen={rightOpen}
           theme={settings.theme}
           isFullscreen={isFullscreen}
+          isMaximized={isMaximized}
           pdfPage={pdfPage}
           pdfTotalPages={pdfTotalPages}
-          pdfZoom={pdfZoom}
-          pdfCaptureMode={pdfCaptureMode}
+          zoom={isPdf ? pdfZoom : flowZoom}
+          minZoom={isPdf ? 0.6 : 0.75}
+          maxZoom={isPdf ? 2.4 : 1.65}
+          zoomStep={isPdf ? 0.15 : 0.1}
+          captureMode={captureMode}
           onToggleLeft={() => setLeftOpen((v) => !v)}
           onToggleRight={() => setRightOpen((v) => !v)}
           onImport={() => void handleImportDialog()}
           onToggleTheme={() => void handleToggleTheme()}
           onOpenSettings={() => setSettingsOpen(true)}
           onToggleFullscreen={() => void window.api.toggleFullscreen()}
-          onPdfZoomChange={setPdfZoom}
+          onZoomChange={(next) => (isPdf ? setPdfZoom(next) : setFlowZoom(next))}
           onPdfJumpPage={(page) => setPdfPageJump({ page, nonce: Date.now() })}
-          onTogglePdfCaptureMode={() => setPdfCaptureMode((v) => !v)}
+          onToggleCaptureMode={() => setCaptureMode((v) => !v)}
+          onMinimizeWindow={() => void window.api.minimizeWindow()}
+          onToggleMaximizeWindow={() => void window.api.toggleMaximizeWindow()}
+          onCloseWindow={() => void window.api.closeWindow()}
         />
       </div>
 
@@ -474,7 +499,7 @@ export const App: React.FC = () => {
               docId={activeDoc.id}
               zoom={pdfZoom}
               layoutMode={settings.pdfLayoutMode}
-              captureMode={pdfCaptureMode}
+              captureMode={captureMode}
               initialScrollPos={activeDoc.lastScrollPos}
               notes={notes}
               jumpTarget={jumpTarget}
@@ -488,7 +513,7 @@ export const App: React.FC = () => {
                 setHoveredNote(null)
                 setSelection(payload)
                 if (payload.kind === 'capture') {
-                  setPdfCaptureMode(false)
+                  setCaptureMode(false)
                 }
               }}
               onNoteClick={(noteId) => {
@@ -504,6 +529,8 @@ export const App: React.FC = () => {
             <FlowReader
               docId={activeDoc.id}
               format={activeDoc.format}
+              zoom={flowZoom}
+              captureMode={captureMode}
               initialScrollPos={activeDoc.lastScrollPos}
               notes={notes}
               jumpTarget={jumpTarget}
@@ -514,6 +541,9 @@ export const App: React.FC = () => {
               onSelect={(payload) => {
                 setHoveredNote(null)
                 setSelection(payload)
+                if (payload.kind === 'capture') {
+                  setCaptureMode(false)
+                }
               }}
               onNoteClick={(noteId) => {
                 setFocusedNoteId(noteId)

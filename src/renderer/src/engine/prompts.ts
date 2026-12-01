@@ -19,7 +19,7 @@ export function buildTranslateMessages(
     },
     {
       role: 'user',
-      content: `所在语境：\n${surroundingText}\n\n请翻译以下选中内容：\n"""\n${quote}\n"""`
+      content: `语境参考：\n${surroundingText}\n\n请仅翻译以下内容（不要解释，不要重复原文）：\n"""\n${quote}\n"""`
     }
   ]
 }
@@ -41,7 +41,7 @@ export function buildExplainMessages(
     },
     {
       role: 'user',
-      content: `当前文档：《${docTitle}》${outlineSection}\n选中内容周边上下文：\n${surroundingParagraphs}\n\n请重点解释：\n"""\n${quote}\n"""`
+      content: `当前文档：《${docTitle}》${outlineSection}\n选中内容周边上下文：\n${surroundingParagraphs}\n\n请用简洁中文直接解释以下选中内容：\n"""\n${quote}\n"""`
     }
   ]
 }
@@ -62,7 +62,7 @@ export function buildVisionFormulaMessages(
       role: 'user',
       content:
         (customQuestion?.trim() ||
-          '请仔细识别并解释这张截图中的公式或图表内容，逐符号或逐模块拆解其含义。') +
+          '请识别并简明解释这张截图中的核心内容。') +
         `\n（来自文档《${docTitle}》${outlineHint}）`
     }
   ]
@@ -73,15 +73,15 @@ export function buildVisionTranslateMessages(
   customPrompts?: Partial<CustomPrompts>
 ): LlmChatMessagePayload[] {
   const translateStyle = customPrompts?.translate?.trim()
-  const styleHint = translateStyle ? `\n参考翻译要求：${translateStyle}` : ''
+  const styleHint = translateStyle ? `\n参考翻译规范：${translateStyle}` : ''
   return [
     {
       role: 'system',
-      content: `你是精准的图文翻译助手。请完整识别用户截取的图片中的所有文字、术语与段落并准确翻译为自然流畅的中文；若图中包含数学公式或符号，请保留标准 LaTeX（$...$ / $$...$$）并解释关键符号的中文含义。直接输出译文，不要寒暄。${styleHint}`
+      content: `你是专业图文翻译引擎。仅识别截图中的文字或公式并直接输出译文（外文译为简体中文，中文译为英文；公式保留标准 LaTeX）。严禁附加任何解释、注释、寒暄或照抄未翻译的原文。${styleHint}`
     },
     {
       role: 'user',
-      content: `请识别并翻译这张来自《${docTitle}》的截图内容。`
+      content: `请仅识别并翻译这张来自《${docTitle}》的截图内容（不要解释，不要重复原文）。`
     }
   ]
 }
@@ -200,7 +200,7 @@ export function buildPopoverFollowupMessages(params: {
   }
 
   if (hasImage) {
-    systemParts.push('\n【附带截图】用户已在 PDF 中框选局部公式或图表，请结合图像回答。')
+    systemParts.push('\n【附带截图】用户已框选局部截图，请结合图像回答。')
   }
 
   if (retrievedChunks.length > 0) {
@@ -287,7 +287,7 @@ export function buildTutorMessages(params: {
     userParts.push(`【当前划词/选区上下文】\n"""\n${attachedQuote}\n"""`)
   }
   if (hasImage) {
-    userParts.push('【附带 PDF 框选截图】请结合图片内容作答。')
+    userParts.push('【附带框选截图】请结合图片内容作答。')
   }
   userParts.push(userQuestion)
 

@@ -1,14 +1,18 @@
 import React, { useEffect, useState } from 'react'
 import {
+  Copy,
   Crop,
   FolderOpen,
   Maximize2,
   Minimize2,
+  Minus,
   Moon,
   PanelLeft,
   PanelRight,
   Settings,
+  Square,
   Sun,
+  X,
   ZoomIn,
   ZoomOut
 } from 'lucide-react'
@@ -21,19 +25,26 @@ interface TopBarProps {
   rightOpen: boolean
   theme: 'light' | 'dark'
   isFullscreen: boolean
+  isMaximized: boolean
   pdfPage: number
   pdfTotalPages: number
-  pdfZoom: number
-  pdfCaptureMode: boolean
+  zoom: number
+  minZoom: number
+  maxZoom: number
+  zoomStep: number
+  captureMode: boolean
   onToggleLeft: () => void
   onToggleRight: () => void
   onImport: () => void
   onToggleTheme: () => void
   onOpenSettings: () => void
   onToggleFullscreen: () => void
-  onPdfZoomChange: (nextZoom: number) => void
+  onZoomChange: (nextZoom: number) => void
   onPdfJumpPage: (page: number) => void
-  onTogglePdfCaptureMode: () => void
+  onToggleCaptureMode: () => void
+  onMinimizeWindow: () => void
+  onToggleMaximizeWindow: () => void
+  onCloseWindow: () => void
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -42,19 +53,26 @@ export const TopBar: React.FC<TopBarProps> = ({
   rightOpen,
   theme,
   isFullscreen,
+  isMaximized,
   pdfPage,
   pdfTotalPages,
-  pdfZoom,
-  pdfCaptureMode,
+  zoom,
+  minZoom,
+  maxZoom,
+  zoomStep,
+  captureMode,
   onToggleLeft,
   onToggleRight,
   onImport,
   onToggleTheme,
   onOpenSettings,
   onToggleFullscreen,
-  onPdfZoomChange,
+  onZoomChange,
   onPdfJumpPage,
-  onTogglePdfCaptureMode
+  onToggleCaptureMode,
+  onMinimizeWindow,
+  onToggleMaximizeWindow,
+  onCloseWindow
 }) => {
   const [pageInput, setPageInput] = useState(String(pdfPage))
 
@@ -91,40 +109,45 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       </div>
 
-      {doc?.format === 'pdf' && (
+      {doc && (
         <div className="pdf-controls">
-          <input
-            className="page-jump-input"
-            value={pageInput}
-            onChange={(e) => setPageInput(e.target.value)}
-            onBlur={commitPageJump}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                commitPageJump()
-                ;(e.target as HTMLInputElement).blur()
-              }
-            }}
-            aria-label="页码跳转"
-          />
-          <span style={{ fontSize: 12, color: 'var(--text-muted)', paddingRight: 4 }}>
-            / {pdfTotalPages || '—'}
-          </span>
-
-          <div className="divider-v" />
+          {doc.format === 'pdf' && (
+            <>
+              <input
+                className="page-jump-input"
+                value={pageInput}
+                onChange={(e) => setPageInput(e.target.value)}
+                onBlur={commitPageJump}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    commitPageJump()
+                    ;(e.target as HTMLInputElement).blur()
+                  }
+                }}
+                aria-label="页码跳转"
+              />
+              <span style={{ fontSize: 12, color: 'var(--text-muted)', paddingRight: 4 }}>
+                / {pdfTotalPages || '—'}
+              </span>
+              <div className="divider-v" />
+            </>
+          )}
 
           <button
             className="icon-btn"
             style={{ height: 24, padding: '0 6px' }}
-            onClick={() => onPdfZoomChange(Math.max(0.6, Number((pdfZoom - 0.15).toFixed(2))))}
+            disabled={zoom <= minZoom + 0.001}
+            onClick={() => onZoomChange(Math.max(minZoom, Number((zoom - zoomStep).toFixed(2))))}
             title="缩小"
           >
             <ZoomOut size={14} />
           </button>
-          <span className="zoom-label">{Math.round(pdfZoom * 100)}%</span>
+          <span className="zoom-label">{Math.round(zoom * 100)}%</span>
           <button
             className="icon-btn"
             style={{ height: 24, padding: '0 6px' }}
-            onClick={() => onPdfZoomChange(Math.min(2.4, Number((pdfZoom + 0.15).toFixed(2))))}
+            disabled={zoom >= maxZoom - 0.001}
+            onClick={() => onZoomChange(Math.min(maxZoom, Number((zoom + zoomStep).toFixed(2))))}
             title="放大"
           >
             <ZoomIn size={14} />
@@ -133,9 +156,9 @@ export const TopBar: React.FC<TopBarProps> = ({
           <div className="divider-v" />
 
           <button
-            className={`icon-btn ${pdfCaptureMode ? 'active' : ''}`}
+            className={`icon-btn ${captureMode ? 'active' : ''}`}
             style={{ height: 24, padding: '0 8px', fontSize: 12 }}
-            onClick={onTogglePdfCaptureMode}
+            onClick={onToggleCaptureMode}
             title="框选识别 (Alt+拖拽)"
           >
             <Crop size={13} />
@@ -169,7 +192,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           className={`icon-btn ${rightOpen ? 'active' : ''}`}
           onClick={onToggleRight}
-          title="助教与笔记 (Ctrl+L)"
+          title="问答与笔记 (Ctrl+L)"
         >
           <PanelRight size={16} />
         </button>
@@ -177,6 +200,35 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button className="icon-btn" onClick={onOpenSettings} title="设置">
           <Settings size={15} />
         </button>
+
+        {!isFullscreen && (
+          <div className="window-controls">
+            <button
+              className="window-ctrl-btn"
+              onClick={onMinimizeWindow}
+              title="最小化"
+              aria-label="最小化"
+            >
+              <Minus size={14} />
+            </button>
+            <button
+              className="window-ctrl-btn"
+              onClick={onToggleMaximizeWindow}
+              title={isMaximized ? '向下还原' : '最大化'}
+              aria-label={isMaximized ? '向下还原' : '最大化'}
+            >
+              {isMaximized ? <Copy size={12} /> : <Square size={12} />}
+            </button>
+            <button
+              className="window-ctrl-btn close"
+              onClick={onCloseWindow}
+              title="关闭"
+              aria-label="关闭"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
       </div>
     </header>
   )

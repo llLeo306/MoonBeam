@@ -9,7 +9,34 @@ export type CloseBehavior = 'tray' | 'quit'
 
 export type PdfLayoutMode = 'scroll' | 'paged'
 
-export type SearchProvider = 'duckduckgo' | 'tavily' | 'serper' | 'bocha' | 'searxng'
+export type SearchProvider =
+  | 'duckduckgo'
+  | 'baidu'
+  | 'custom-ai'
+  | 'tavily'
+  | 'serper'
+  | 'bocha'
+  | 'searxng'
+
+export interface CustomModelPreset {
+  id: string
+  label: string
+  baseUrl: string
+  model: string
+  fastModel: string
+}
+
+export interface PageRegionRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export interface PageCaptureResult {
+  imagePath: string
+  dataUrl: string
+}
 
 export type DocumentAnchor =
   | {
@@ -21,6 +48,7 @@ export type DocumentAnchor =
       quote: string
       prefix?: string
       suffix?: string
+      imagePath?: string
     }
   | {
       kind: 'pdf'
@@ -124,11 +152,17 @@ export interface AppSettings {
   fastModel: string
   hasApiKey: boolean
   apiKeyPreview: string
+  customModelPresets: CustomModelPreset[]
   theme: 'light' | 'dark'
   searchProvider: SearchProvider
   hasSearchApiKey: boolean
   searchApiKeyPreview: string
   searxngUrl: string
+  aiSearchBaseUrl: string
+  aiSearchModel: string
+  hasAiSearchApiKey: boolean
+  aiSearchApiKeyPreview: string
+  aiSearchExtraBody: string
   fontSize: number
   customPrompts: CustomPrompts
   temperature: number
@@ -143,11 +177,17 @@ export interface AppSettingsUpdate {
   fastModel?: string
   apiKey?: string
   clearApiKey?: boolean
+  customModelPresets?: CustomModelPreset[]
   theme?: 'light' | 'dark'
   searchProvider?: SearchProvider
   searchApiKey?: string
   clearSearchApiKey?: boolean
   searxngUrl?: string
+  aiSearchBaseUrl?: string
+  aiSearchModel?: string
+  aiSearchApiKey?: string
+  clearAiSearchApiKey?: boolean
+  aiSearchExtraBody?: string
   fontSize?: number
   customPrompts?: Partial<CustomPrompts>
   temperature?: number
@@ -212,6 +252,7 @@ export interface BanduApi {
 
   // Captures
   saveCapture: (dataUrl: string) => Promise<string>
+  capturePageRegion: (rect: PageRegionRect) => Promise<PageCaptureResult>
 
   // Notes
   listNotes: (docId: string) => Promise<NoteRecord[]>
@@ -233,6 +274,10 @@ export interface BanduApi {
   openDataDir: () => Promise<void>
   openExternal: (url: string) => Promise<void>
   toggleFullscreen: () => Promise<boolean>
+  minimizeWindow: () => Promise<void>
+  toggleMaximizeWindow: () => Promise<boolean>
+  closeWindow: () => Promise<void>
+  isWindowMaximized: () => Promise<boolean>
   getPathForFile: (file: File) => string
 
   // LLM Streaming
@@ -244,5 +289,6 @@ export interface BanduApi {
   notifyRendererReady: () => Promise<void>
   onOpenDocumentFromOS: (callback: (doc: DocumentRecord) => void) => () => void
   onFullscreenChanged: (callback: (isFullscreen: boolean) => void) => () => void
+  onMaximizeChanged: (callback: (isMaximized: boolean) => void) => () => void
   onTriggerImport: (callback: () => void) => () => void
 }
