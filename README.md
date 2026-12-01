@@ -27,40 +27,30 @@
 
 ## Why MoonBeam?
 
-When studying research papers, technical documentation, or specialized books, **comprehension roadblocks happen in a split second** — an unfamiliar English term, a convoluted sentence, a sudden mathematical symbol, or a confusing data-flow diagram.
+When studying research papers, technical documentation, or specialized books, **comprehension roadblocks happen in a split second** — an unfamiliar English term, a convoluted sentence, a sudden mathematical symbol, or a confusing diagram.
 
-Yet traditional tools constantly fight this *instant learning need*:
-- **Conventional readers** only render pages — helpless the moment you get stuck.
-- **Web AI chat windows** are smart, yet completely disconnected from where your eyes are reading.
-- **Many cloud AI readers** clutter the screen, lock you into pricey subscriptions, and force cloud uploads.
+In everyday study, getting stuck on those small moments creates constant friction: copying snippets out of the page, explaining background context over and over, hopping back and forth between reading, translating, searching, and note-taking, and losing your place on the page.
 
-**MoonBeam (月光)** converges **reading, lookup, tutoring, structural outlines, web search, and note-taking** into one clean digital sheet — eliminating every extra step of friction.
+**MoonBeam (月光)** converges **reading, lookup, tutoring, structural outlines, web search, and anchored notes** into one calm digital sheet — removing every extra step between noticing a doubt and understanding it.
 
 ---
 
-## Deep Dive: The Two Core Pain Points We Solve
+## Core Pain Points & How MoonBeam Solves Them
 
-### Pain Point 1: High Friction for Small Questions ("Using a Sledgehammer on Tiny Doubts")
+### 1. High Friction for Small Questions
 
-Even if you are simply stuck on one phrase like `gradient saturation` on page 14, getting help from a web AI usually requires:
-1. **Uploading the entire file**: Opening a browser AI and uploading dozens of PDF pages.
-2. **Typing context manually**: Explaining *"Look at the last paragraph of Section 2.1 — what does X refer to here?"*.
-3. **Slow, expensive throughput**: Re-feeding tens of thousands of tokens for one tiny question.
-4. **Psychological drop-off**: Skipping small doubts because asking feels too heavy — until blind spots accumulate and derail the rest of the paper.
+Even when you are simply stuck on a single phrase like `gradient saturation` on page 14, asking for help often turns into a heavy chore:
 
-#### Traditional Web AI vs. MoonBeam
-
-| Dimension | Traditional Web AI Workflow | MoonBeam (月光) |
-| :--- | :--- | :--- |
-| **Steps** | Switch window → Upload full doc → Locate & copy → Write context prompt → Send | **Select text (or region) → Click `[译]` / `[释]`** (2 steps) |
-| **Context Supply** | Manually describe page/section, easy to miss earlier definitions | **Automatic tiered context**: selection + surrounding paragraphs + global document outline |
-| **Speed & Token Cost** | Tens of thousands of tokens per query; slow & costly | **On-demand assembly**: ~400 tokens for translate, ~1,000 for explain; streaming in milliseconds |
-| **Mental Barrier** | High (save up questions for later) | **Near zero** (point and ask even for a single word or subscript) |
+1. **Moving the whole context manually**: Switching windows, copying or uploading dozens of pages just to ask one tiny question.
+2. **Typing boilerplate explanations**: Having to explain *"Look at the last paragraph of Section 2.1 — what does X refer to here?"* every time.
+3. **Slow, heavy turnaround**: Feeding huge chunks of text repeatedly just for a quick definition or translation.
+4. **Skipping doubts out of fatigue**: Letting small questions slide until blind spots accumulate and derail the rest of the paper.
 
 #### How MoonBeam Solves It
-- **Inline Micro-Popover**: Selecting text immediately surfaces `[译]` `[释]` `[记]` `[问]` right next to the cursor — compressing the act of asking under 1 second.
-- **Automatic Tiered Context Engineering**: Silently packages the document title, global outline digest, and surrounding paragraphs without asking you to write boilerplate prompts.
-- **Dual-Model Routing**: Routes quick translations to a fast, lightweight model while reserving your flagship/vision model for deep derivations and diagram analysis.
+
+- **Inline Micro-Popover**: Selecting text immediately surfaces `[译]` `[释]` `[记]` `[问]` right beside the cursor — compressing the act of asking under one second.
+- **Automatic Tiered Context Engineering**: Silently packages the document title, global outline digest, and surrounding paragraphs without asking you to write repetitive prompts.
+- **Dual-Model Routing**: Routes quick translations to a fast, lightweight model while reserving your flagship or vision model for deep derivations and diagram analysis.
 
 <p align="center">
   <img src="./docs/screenshots/02-selection-popover.png" alt="Selection Popover & Inline Follow-Up" width="90%" /><br />
@@ -69,34 +59,23 @@ Even if you are simply stuck on one phrase like `gradient saturation` on page 14
 
 ---
 
-### Pain Point 2: Fragmented Tool Switching ("The Attention Shredder")
+### 2. Scattered Workflow Breaking Reading Flow
 
-Deep reading relies on **Flow** — holding previous derivations in working memory. In a fragmented workflow, a single study session forces ping-ponging across **4–5 separate apps**: reader → translator → AI web chat → browser search → external notes. Every window switch flushes working memory and forces you to re-find your line.
+Deep reading relies on **Flow** — holding earlier derivations and definitions in working memory. When translation, AI Q&A, web lookup, and note-taking live in separate windows, every switch flushes working memory and forces you to relocate the line you were reading.
 
 ```mermaid
 flowchart LR
-    subgraph Traditional ["Traditional Fragmented Loop (Breaks Flow)"]
-        direction LR
-        T1["PDF / Doc Reader"] -->|"Switch to lookup word"| T2["Translation App"]
-        T2 -->|"Switch to ask why"| T3["Web AI Chat"]
-        T3 -->|"Switch to check background"| T4["Web Browser"]
-        T4 -->|"Switch to save insight"| T5["Note App"]
-        T5 -.->|"Lost line position"| T1
-    end
-
-    subgraph MoonBeam ["MoonBeam (月光): Paper-First Single-Window Loop"]
-        direction LR
-        S1["Centered Paper Reading"] -->|"Select / Capture inline"| S2["Translate / Explain / Vision"]
-        S2 -->|"Click blank area to dismiss"| S1
-        S2 -->|"Slide out on demand"| S3["Q&A Drawer & Web Search"]
-        S3 -->|"1-click anchor to text"| S4["Built-in Document Notes"]
-    end
+    S1["Centered Paper Reading"] -->|"Select text or Alt+Drag capture"| S2["Inline Translate / Explain / Vision"]
+    S2 -->|"Click blank area to dismiss"| S1
+    S2 -->|"Slide out on demand"| S3["Q&A Drawer and Web Search"]
+    S3 -->|"One-click anchor to passage"| S4["In-Place Document Notes"]
 ```
 
 #### Three-Tier Progressive Interaction
+
 1. **Lightweight doubts (Inline Popover)**: Click `[译]` or `[释]` for a compact streaming card right beside your cursor; click any blank area to dismiss without ever leaving the line.
-2. **Deep follow-ups (Inline `[问]` or Q&A Drawer `Ctrl + L`)**: Continue multi-turn discussions inside the popover or slide out the Q&A drawer with full selection & web search support.
-3. **Knowledge capture (1-Click Save Note)**: Save any explanation directly to the passage (with hover preview cards and 8 highlight colors) — no second app needed.
+2. **Deep follow-ups (Inline `[问]` or Q&A Drawer `Ctrl + L`)**: Continue multi-turn discussions inside the popover or slide out the Q&A drawer with full-text retrieval and web search support.
+3. **Knowledge capture (One-Click Save Note)**: Save any explanation directly to the passage (with hover preview cards and 8 highlight colors) inside the same window.
 
 <p align="center">
   <img src="./docs/screenshots/03-note-hover.png" alt="Inline Note Hover Preview" width="90%" /><br />
@@ -113,22 +92,22 @@ flowchart LR
 ## 5 Extended Learning Barriers Solved
 
 1. **Garbled Math Formulas & Diagrams on Copy**: Hold `Alt + Drag` (or click **框选识别** in the top bar across PDF, Markdown, Word, or TXT) to send a crisp region capture directly to a multimodal model.
-2. **Getting Lost in Long Documents ("Missing the Forest for the Trees")**: Open the Left Drawer (`Ctrl + B`) to generate a collapsible **AI Full-Document Guide (`全文导读`)** mapping core theses, progression logic, and prerequisites.
+2. **Getting Lost in Long Documents**: Open the Left Drawer (`Ctrl + B`) to generate a collapsible **AI Full-Document Guide (`全文导读`)** mapping core theses, progression logic, and prerequisites.
 3. **Missing External Prerequisites**: Toggle **Web Search** inside the Q&A drawer (supporting **Baidu**, **Custom AI Search**, **DuckDuckGo**, **Tavily**, **Serper**, **Bocha**, and **SearXNG**) to fetch cited background context.
-4. **Disconnected Notes ("Ask Today, Forget Where Tomorrow")**: Notes anchor bidirectionally to exact flow offsets or normalized PDF coordinates — click any note to jump & flash back to the original passage, or export to Markdown.
-5. **Format Fragmentation & Vendor Lock-In**: Drag in `.pdf`, `.md`, `.docx`, or `.txt` into one unified workspace with **12+ model presets & custom OpenAI-compatible endpoints** (including local **Ollama** and **LM Studio**).
+4. **Disconnected Notes**: Notes anchor bidirectionally to exact flow offsets or normalized PDF coordinates — click any note to jump and flash back to the original passage, or export to Markdown.
+5. **Multi-Format Reading & Flexible Model Choices**: Drag `.pdf`, `.md`, `.docx`, or `.txt` into one unified workspace with **12+ model presets and custom OpenAI-compatible endpoints** (including local **Ollama** and **LM Studio**).
 
 ---
 
-## Core Advantages Summary
+## Key Capabilities
 
-| Advantage | User Value |
+| Capability | Design & Benefit |
 | :--- | :--- |
-| **1. Distraction-Free Paper-First Workspace** | Collapsed drawers by default, seamless frameless titlebar, synchronized light & dark warm-paper themes, KaTeX math & dual PDF layout modes. |
-| **2. Zero-Friction Context Asking** | Micro-popover + tiered context assembly + `Alt + Drag` region capture cuts the barrier to ask down to "point wherever you get stuck". |
-| **3. Balanced Speed, Quality & Cost** | Dual-model routing pairs a fast model for instant word translation with a flagship/vision model for derivations, outlines, and screenshots. |
-| **4. Unified Multi-Format Base & Anchored Notes** | `.pdf`, `.md`, `.docx`, `.txt` share one outline, Q&A, and anchored note workflow with 1-click `.md` backup export. |
-| **5. Local-First Privacy & Native Windows Speed** | Powered by Electron + SQLite FTS5 + Windows DPAPI (`safeStorage`) key encryption — zero CORS limits, instant local full-text retrieval. |
+| **Distraction-Free Paper-First Workspace** | Drawers collapsed by default, frameless titlebar, synchronized light and dark warm-paper themes, KaTeX math, and dual PDF layout modes (scroll / paged). |
+| **Zero-Friction Context Asking** | Micro-popover + tiered context assembly + `Alt + Drag` region capture lets you point and ask wherever a doubt appears. |
+| **Balanced Speed, Quality & Cost** | Dual-model routing pairs a fast model for instant word translation with a flagship or vision model for derivations, outlines, and screenshots. |
+| **Unified Multi-Format Base & Anchored Notes** | `.pdf`, `.md`, `.docx`, and `.txt` share one outline, Q&A, and anchored note workflow with one-click `.md` export. |
+| **Local-First Privacy & Desktop Performance** | Built on Electron + `node:sqlite` FTS5 full-text search + Windows DPAPI (`safeStorage`) key encryption, with system tray minimization. |
 
 <p align="center">
   <img src="./docs/screenshots/05-settings.png" alt="MoonBeam Settings & Model Presets" width="90%" /><br />
@@ -139,9 +118,9 @@ flowchart LR
 
 ## Typical Study Scenarios
 
-- **Scenario A · Reading Top-Tier English PDF Papers**: Import PDF → click **生成脉络** for an architectural overview → select unfamiliar terms for instant `[译]` → `Alt + Drag` complex loss equations or model diagrams to break them down symbol by symbol → save key takeaways as anchored notes.
-- **Scenario B · Learning Open-Source Docs / Markdown Guides**: Drop in `.md` tutorials with crisp KaTeX math & code highlighting → select abstract concepts for contextual `[释]` examples → continue `[问]` multi-turn follow-ups or toggle web search until crystal clear.
-- **Scenario C · Digesting Long Word / TXT Reports**: Import `.docx` or `.txt` files for instant book-like typography & heading extraction → use the collapsible outline to target key chapters → annotate in place and export a clean Markdown summary.
+- **Scenario A · Reading Top-Tier English PDF Papers**: Import a PDF, click **生成脉络** for an architectural overview, select unfamiliar terms for instant `[译]`, use `Alt + Drag` on complex equations or diagrams for symbol-by-symbol breakdown, and save key takeaways as anchored notes.
+- **Scenario B · Learning Open-Source Docs & Markdown Guides**: Drop in `.md` tutorials with KaTeX math and code highlighting, select abstract concepts for contextual `[释]` examples, and continue `[问]` multi-turn follow-ups or toggle web search until clear.
+- **Scenario C · Digesting Long Word / TXT Reports**: Import `.docx` or `.txt` files for clean book-like typography and heading extraction, use the collapsible outline to target key chapters, annotate in place, and export a clean Markdown summary.
 
 ---
 
@@ -157,8 +136,10 @@ flowchart LR
 | `Esc` | Close settings, popover, hover preview, or capture mode |
 
 ### Download or Build (`Windows 10/11`, `Node.js >= 22`)
+
 - Download **`MoonBeam Setup 1.0.1.exe`** or **`MoonBeam-1.0.1-Portable.exe`** from [GitHub Releases](https://github.com/yelle233/MoonBeam/releases).
 - Or build from source:
+
 ```bash
 git clone https://github.com/yelle233/MoonBeam.git
 cd MoonBeam
@@ -169,4 +150,4 @@ npm test           # Smoke tests
 npm run build:win  # Build Windows installer & portable .exe into dist/
 ```
 
-Data directory: `%APPDATA%\MoonBeam\` (`library.db`, `settings.json`, `files/`, `captures/`, `exports/`). Released under the [MIT License](./LICENSE).
+Local data directory: `%APPDATA%\MoonBeam\` (`library.db`, `settings.json`, `files/`, `captures/`, `exports/`). Released under the MIT License.

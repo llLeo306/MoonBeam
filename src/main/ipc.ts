@@ -1,7 +1,7 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { BrowserWindow, dialog, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, shell } from 'electron'
 import type {
   AddChatMessageInput,
   AppSettingsUpdate,
@@ -287,6 +287,7 @@ export function registerIpcHandlers(deps: RegisterIpcDeps): void {
     await shell.openPath(paths.rootDir)
   })
   ipcMain.handle('settings:get-data-dir', () => paths.rootDir)
+  ipcMain.handle('app:get-version', () => app.getVersion())
 
   ipcMain.handle('llm:stream-start', (event, req: LlmStreamRequest) => {
     void llm.streamChat(req, (ev) => {

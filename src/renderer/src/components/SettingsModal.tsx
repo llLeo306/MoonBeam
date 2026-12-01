@@ -138,6 +138,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     settings.maxTokens ? String(settings.maxTokens) : ''
   )
   const [dataDir, setDataDir] = useState('')
+  const [appVersion, setAppVersion] = useState('')
 
   const [testing, setTesting] = useState(false)
   const [testResult, setTestResult] = useState<TestConnectionResult | null>(null)
@@ -168,6 +169,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setMaxTokensInput(settings.maxTokens ? String(settings.maxTokens) : '')
     setTestResult(null)
     void window.api.getDataDir().then(setDataDir)
+    void window.api.getAppVersion().then(setAppVersion)
   }, [open, settings])
 
   if (!open) return null
@@ -767,12 +769,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         <div className="modal-footer">
-          <button className="btn-secondary" onClick={onClose}>
-            取消
-          </button>
-          <button className="btn-primary" onClick={() => void handleSave()} disabled={saving}>
-            {saving ? '保存中…' : '保存设置'}
-          </button>
+          <span className="settings-version">
+            MoonBeam {appVersion ? `v${appVersion}` : ''}
+          </span>
+          <div className="modal-footer-actions">
+            <button className="btn-secondary" onClick={onClose}>
+              取消
+            </button>
+            <button className="btn-primary" onClick={() => void handleSave()} disabled={saving}>
+              {saving ? '保存中…' : '保存设置'}
+            </button>
+          </div>
         </div>
       </div>
     </div>

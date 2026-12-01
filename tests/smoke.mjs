@@ -190,7 +190,25 @@ test('Shared 8 highlight colors, concise default AI prompts, search providers, a
   assert.ok(searchSrc.includes("case 'custom-ai':"), 'Custom AI search provider should be wired')
 
   const ipcSrc = fs.readFileSync(path.resolve('src/main/ipc.ts'), 'utf8')
-  for (const ch of ['capture:page-region', 'window:minimize', 'window:toggle-maximize', 'window:close']) {
+  for (const ch of [
+    'capture:page-region',
+    'window:minimize',
+    'window:toggle-maximize',
+    'window:close',
+    'app:get-version'
+  ]) {
     assert.ok(ipcSrc.includes(ch), `Missing IPC handler: ${ch}`)
   }
+
+  const preloadSrc = fs.readFileSync(path.resolve('src/preload/index.ts'), 'utf8')
+  assert.ok(preloadSrc.includes('getAppVersion'), 'Preload should expose getAppVersion')
+
+  const settingsModalSrc = fs.readFileSync(
+    path.resolve('src/renderer/src/components/SettingsModal.tsx'),
+    'utf8'
+  )
+  assert.ok(
+    settingsModalSrc.includes('getAppVersion') && settingsModalSrc.includes('settings-version'),
+    'SettingsModal should fetch and render app version'
+  )
 })

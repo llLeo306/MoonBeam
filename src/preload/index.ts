@@ -52,6 +52,7 @@ const api: BanduApi = {
     ipcRenderer.invoke('settings:test-llm', override),
   getDataDir: () => ipcRenderer.invoke('settings:get-data-dir'),
   openDataDir: () => ipcRenderer.invoke('settings:open-data-dir'),
+  getAppVersion: () => ipcRenderer.invoke('app:get-version'),
   openExternal: (url: string) => ipcRenderer.invoke('shell:open-external', url),
   toggleFullscreen: () => ipcRenderer.invoke('window:toggle-fullscreen'),
   minimizeWindow: () => ipcRenderer.invoke('window:minimize'),

@@ -272,6 +272,7 @@ export interface BanduApi {
   testLlmConnection: (override?: AppSettingsUpdate) => Promise<TestConnectionResult>
   getDataDir: () => Promise<string>
   openDataDir: () => Promise<void>
+  getAppVersion: () => Promise<string>
   openExternal: (url: string) => Promise<void>
   toggleFullscreen: () => Promise<boolean>
   minimizeWindow: () => Promise<void>
