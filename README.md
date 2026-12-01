@@ -104,8 +104,8 @@ flowchart LR
 </p>
 
 <p align="center">
-  <img src="./docs/screenshots/04-workspace-dark.png" alt="MoonBeam Dark Mode Workspace" width="90%" /><br />
-  <sub>Synchronized Dark Mode featuring the collapsible Document Outline (left) and web-grounded Q&amp;A drawer (right).</sub>
+  <img src="./docs/screenshots/04-workspace-light.png" alt="MoonBeam Unified Warm-Paper Workspace" width="90%" /><br />
+  <sub>Unified warm-paper workspace featuring the collapsible Document Outline (left) and web-grounded Q&amp;A drawer (right) — synchronized Dark Mode is one click away.</sub>
 </p>
 
 ---

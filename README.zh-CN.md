@@ -104,8 +104,8 @@ flowchart LR
 </p>
 
 <p align="center">
-  <img src="./docs/screenshots/04-workspace-dark.png" alt="MoonBeam 深色模式与双侧栏工作区" width="90%" /><br />
-  <sub>日夜同帧同步切换的深色护眼模式：左侧可折叠全文导读，右侧基于 FTS5 的问答与联网检索。</sub>
+  <img src="./docs/screenshots/04-workspace-light.png" alt="MoonBeam 暖纸双侧栏工作区" width="90%" /><br />
+  <sub>统一浅色暖纸双侧栏工作区：左侧可折叠全文导读与目录，右侧基于 FTS5 的问答与联网检索（同时支持一键同步切换深色护眼模式）。</sub>
 </p>
 
 ---
