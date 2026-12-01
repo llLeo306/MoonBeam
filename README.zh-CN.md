@@ -16,10 +16,9 @@
   </p>
 </div>
 
-<br />
-
 <p align="center">
-  <img src="./docs/screenshots/hero-light.png" alt="MoonBeam 暖纸阅读主界面与笔记悬停预览" width="92%" />
+  <img src="./docs/screenshots/01-overview-light.png" alt="MoonBeam 暖纸阅读主界面" width="95%" /><br />
+  <sub>默认收起两侧抽屉的「纸张优先」阅读主界面，一体化自绘标题栏配合全格式缩放与框选识别。</sub>
 </p>
 
 > **AI 辅助开发声明**：本项目在开发过程中使用了 AI 辅助编写与设计（包括架构实现、界面交互组件及双语文档整理）。
@@ -47,37 +46,52 @@
 
 在任意支持格式（PDF / Markdown / `.docx` / `.txt`）中划词，或通过顶栏 **框选识别** / `Alt + 鼠标拖拽` 框选公式、图表、代码块：
 
-- **`[译] 翻译`**：专注输出准确译文，不附带多余寒暄与啰嗦解释。
+- **`[译] 翻译`**：仅输出准确译文，不附带多余寒暄与啰嗦解释。
 - **`[释] 解释`**：结合上下文与全文脉络提炼核心含义（支持 KaTeX 数学公式排版），直击要点。
-- **`[记] 记笔记`**：提供 **8 种护眼高亮色**，鼠标悬停在任意高亮词或 PDF 标注框上即可直接预览、编辑或换色。
-- **`[问] 追问`**：直接在悬浮窗内输入问题进行多轮连续追问；需要展开长对话时再一键移至右侧「问答」面板。
+- **`[记] 记笔记`**：支持 **8 种护眼高亮色**，随手记录并锚定在原文位置。
+- **`[问] 追问`**：直接在悬浮窗内输入问题进行多轮连续追问，无需频繁切去侧栏。
 
 <p align="center">
-  <img src="./docs/screenshots/capture-popover.png" alt="MoonBeam 划词悬浮窗与内联追问" width="88%" />
+  <img src="./docs/screenshots/02-selection-popover.png" alt="MoonBeam 划词悬浮窗与内联追问" width="90%" /><br />
+  <sub>划词与框选后即时呼出的紧凑悬浮窗，集成翻译、释义、记笔记与多轮连续追问。</sub>
 </p>
 
 ---
 
-### 2. 日夜双色同步切换、可折叠全文导读与双向锚定笔记
+### 2. 8 色高亮标记与鼠标悬停预览
+
+- 鼠标悬停在任意已标记的高亮词或 PDF 标注框上，即可直接弹出预览浮窗查看、编辑、更换高亮颜色或删除笔记。
+- 在右侧「笔记」面板点击任意条目即可一键跳回原文位置并高亮闪烁提示，支持导出带截图资源的 `.md` 笔记。
+
+<p align="center">
+  <img src="./docs/screenshots/03-note-hover.png" alt="MoonBeam 笔记悬停预览卡片" width="90%" /><br />
+  <sub>鼠标移至高亮文字即刻浮出笔记卡片，支持原地快速修改与 8 色切换。</sub>
+</p>
+
+---
+
+### 3. 日夜同帧同步切换、可折叠全文导读与「问答」侧栏
 
 - **一体化无边框标题栏**：自绘与主题同源的窗口控制按钮，日间暖纸（`#f6f5f1` / `#ffffff`）与夜间暗纸（`#141413` / `#1b1b19`）同帧瞬切，在高 DPI 缩放与全屏模式下零错位。
 - **可折叠「全文导读」**：在左侧「脉络」抽屉一键生成全篇核心导读，并支持一键 **折叠 / 展开**，随时直达下方文档目录。
-- **「问答」与「笔记」侧栏**：基于本地 SQLite FTS5 召回跨章节片段并支持联网补充资料；右侧笔记支持一键跳回原文位置并高亮闪烁、支持导出带截图的 `.md` 笔记。
+- **「问答」与「笔记」侧栏**：基于本地 SQLite FTS5 召回跨章节片段并支持联网补充资料，长对话与文档笔记分区清晰。
 
 <p align="center">
-  <img src="./docs/screenshots/workspace-dark.png" alt="MoonBeam 深色模式与双侧栏工作区" width="90%" />
+  <img src="./docs/screenshots/04-workspace-dark.png" alt="MoonBeam 深色模式与双侧栏工作区" width="90%" /><br />
+  <sub>深色护眼模式下的完整双侧栏工作区：左侧可折叠全文导读与目录，右侧问答与本地笔记。</sub>
 </p>
 
 ---
 
-### 3. 丰富模型接口预设、自定义提示词与多样联网搜索
+### 4. 丰富模型接口预设、自定义提示词与多样联网搜索
 
 - **12+ 内置模型预设 + 自定义保存**：一键填入 **OpenAI、Google Gemini、OpenRouter、DeepSeek、通义千问、智谱 GLM、Kimi、火山方舟、硅基流动、Groq、本地 Ollama、LM Studio**，也可自定义网关并存为常用预设，支持主力 / 快速双模型分流。
 - **可插拔联网搜索引擎**：内置 **DuckDuckGo、百度搜索（网页 / 千帆 AI Search）、自定义 AI 搜索引擎（兼容 Perplexity Sonar 或带联网参数的 OpenAI 接口）、Tavily、Serper、博查 Bocha、SearXNG**。
 - **完整控制细节**：支持自定义全部 5 类系统提示词、采样温度与 Token 上限、PDF「连续排列 / 单页翻页」切换、全格式比例缩放与托盘最小化策略。
 
 <p align="center">
-  <img src="./docs/screenshots/settings.png" alt="MoonBeam 模型预设与参数设置界面" width="82%" />
+  <img src="./docs/screenshots/05-settings.png" alt="MoonBeam 模型预设与参数设置界面" width="90%" /><br />
+  <sub>内置 12+ 主流大模型接口预设与自定义保存，并支持提示词与联网搜索灵活定制。</sub>
 </p>
 
 ---

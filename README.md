@@ -16,10 +16,9 @@
   </p>
 </div>
 
-<br />
-
 <p align="center">
-  <img src="./docs/screenshots/hero-light.png" alt="MoonBeam Light Warm-Paper Workspace" width="92%" />
+  <img src="./docs/screenshots/01-overview-light.png" alt="MoonBeam Light Warm-Paper Overview" width="95%" /><br />
+  <sub>Clean, paper-first reading workspace with unified frameless window controls, zoom, and region capture across all formats.</sub>
 </p>
 
 > **AI Assistance Disclosure**: This project was developed with AI assistance, including architecture scaffolding, renderer UI implementation, and bilingual documentation.
@@ -43,41 +42,56 @@ Reading dense research papers, technical specifications, and study materials on 
 
 ## Feature Showcase
 
-### 1. Inline Popover: Translate, Explain, Note & Multi-Turn Follow-Up
+### 1. Inline Selection & Region Capture Popover
 
 Highlight any phrase or drag-select a formula, code block, or diagram (`Alt + Drag` or **框选识别** in the top bar — supported across **PDF, Markdown, Word, and TXT**):
 
 - **`[译] 翻译` (Translate)**: Outputs clean translation only, with zero filler or redundant repetition.
 - **`[释] 解释` (Explain)**: Concise, context-aware explanation (with KaTeX formula rendering) without verbose padding.
-- **`[记] 记笔记` (Save Note)**: Pick from **8 highlight colors**; hovering over any highlight or PDF box previews, edits, or recolors the note inline.
-- **`[问] 追问` (Ask)**: Type follow-up questions directly inside the floating popover, or hand off to the right Q&A drawer whenever you need a longer thread.
+- **`[记] 记笔记` (Save Note)**: Pick from **8 highlight colors** and anchor insights directly to the text or region.
+- **`[问] 追问` (Ask)**: Ask multi-turn follow-up questions directly inside the floating popover without breaking reading flow.
 
 <p align="center">
-  <img src="./docs/screenshots/capture-popover.png" alt="Selection Popover Inline Q&A" width="88%" />
+  <img src="./docs/screenshots/02-selection-popover.png" alt="Selection Popover & Inline Follow-Up" width="90%" /><br />
+  <sub>Floating action bar with inline multi-turn follow-up Q&amp;A and 8 highlight color swatches.</sub>
 </p>
 
 ---
 
-### 2. Synchronized Light/Dark Themes, Collapsible Outline & Q&A Drawer
+### 2. 8-Color Highlights & Inline Hover Note Preview
+
+- Hover over any highlighted passage or PDF capture box to preview, edit, recolor, or delete the note right next to the text — no sidebar round-trips required.
+- Click any note inside the Notes drawer to jump back to the exact paragraph or PDF page with a subtle highlight flash, or export document notes to Markdown.
+
+<p align="center">
+  <img src="./docs/screenshots/03-note-hover.png" alt="Inline Note Hover Preview" width="90%" /><br />
+  <sub>Hovering over a highlighted passage brings up an instant editable preview card with 8-color switching.</sub>
+</p>
+
+---
+
+### 3. Synchronized Dark Mode, Collapsible Outline & Q&A Drawer
 
 - **Unified Frameless Titlebar**: Custom window controls seamlessly match the warm-paper light (`#f6f5f1` / `#ffffff`) and dark (`#141413` / `#1b1b19`) palette, switching in a single synchronized frame with zero alignment drift across DPI scaling or fullscreen (`F11`).
-- **Collapsible Full-Document Guide (`脉络`)**: One-click Map-Reduce outline generation with an explicit **折叠 / 展开** toggle so the document TOC stays immediately accessible.
-- **Q&A & Anchored Notes (`问答` / `笔记`)**: Context-grounded Q&A powered by local SQLite FTS5 chunk retrieval + optional web search, paired with click-to-jump note anchoring and one-click Markdown export.
+- **Collapsible Full-Document Guide (`脉络`)**: One-click Map-Reduce outline generation with a **折叠 / 展开** toggle so the document TOC stays immediately accessible.
+- **Q&A & Notes Drawer (`问答` / `笔记`)**: Context-grounded Q&A powered by local SQLite FTS5 chunk retrieval + optional web search alongside your anchored notes.
 
 <p align="center">
-  <img src="./docs/screenshots/workspace-dark.png" alt="MoonBeam Dark Mode Workspace" width="90%" />
+  <img src="./docs/screenshots/04-workspace-dark.png" alt="MoonBeam Dark Mode Workspace" width="90%" /><br />
+  <sub>Synchronized dark warm-paper mode featuring the collapsible outline drawer (left) and Q&amp;A/Notes drawer (right).</sub>
 </p>
 
 ---
 
-### 3. Rich Model Presets, Custom Prompts & Pluggable Web Search
+### 4. Model Presets, Custom Prompts & Pluggable Web Search
 
 - **12+ Built-in Model Presets & Custom Profiles**: One-click setup for **OpenAI, Google Gemini, OpenRouter, DeepSeek, 通义千问, 智谱 GLM, Kimi, 火山方舟, 硅基流动, Groq, Ollama, LM Studio**, plus saving your own custom OpenAI-compatible presets with dual-model routing (`Main` + `Fast`).
 - **Pluggable Web Search**: Choose between **DuckDuckGo**, **Baidu (百度搜索)**, **Custom AI Search Engines** (e.g., Perplexity Sonar or search-enabled OpenAI endpoints with custom JSON params), **Tavily**, **Serper**, **Bocha**, or self-hosted **SearXNG**.
 - **Prompt & Window Controls**: Tailor all 5 system prompts, temperature, max tokens, PDF layout (`连续排列` vs `单页翻页`), and close-to-tray behavior.
 
 <p align="center">
-  <img src="./docs/screenshots/settings.png" alt="MoonBeam Settings & Model Presets" width="82%" />
+  <img src="./docs/screenshots/05-settings.png" alt="MoonBeam Settings & Model Presets" width="90%" /><br />
+  <sub>Model presets, custom endpoint profiles, prompt tuning, and search engine configuration.</sub>
 </p>
 
 ---
