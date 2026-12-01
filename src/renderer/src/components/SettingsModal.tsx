@@ -1,9 +1,25 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { CheckCircle2, FolderOpen, Plus, RotateCcw, X, XCircle } from 'lucide-react'
+import {
+  BookOpen,
+  Check,
+  CheckCircle2,
+  FolderOpen,
+  Moon,
+  MoveHorizontal,
+  Pipette,
+  Plus,
+  RotateCcw,
+  ScrollText,
+  Sun,
+  X,
+  XCircle
+} from 'lucide-react'
 import {
   ACCENT_PRESETS,
+  computeAccentTokens,
   DEFAULT_APPEARANCE,
   FONT_PRESETS,
+  getPaperPalette,
   PAPER_BG_PRESETS,
   resolveFontStack
 } from '../../../shared/appearance'
@@ -148,7 +164,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [accentColor, setAccentColor] = useState(settings.accentColor)
   const [paperBgPreset, setPaperBgPreset] = useState<PaperBgPreset>(settings.paperBgPreset)
   const [localFonts, setLocalFonts] = useState<string[]>([])
-  const [fontLoadStatus, setFontLoadStatus] = useState('')
   const [pdfLayoutMode, setPdfLayoutMode] = useState<PdfLayoutMode>(settings.pdfLayoutMode)
   const [closeBehavior, setCloseBehavior] = useState<CloseBehavior>(settings.closeBehavior)
 
@@ -190,7 +205,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setUiFontFamily(settings.uiFontFamily)
     setAccentColor(settings.accentColor)
     setPaperBgPreset(settings.paperBgPreset)
-    setFontLoadStatus('')
     setPdfLayoutMode(settings.pdfLayoutMode)
     setCloseBehavior(settings.closeBehavior)
     setPrompts({ ...DEFAULT_PROMPTS, ...settings.customPrompts })
@@ -200,6 +214,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     void window.api.getDataDir().then(setDataDir)
     void window.api.getAppVersion().then(setAppVersion)
   }, [open, settings])
+
+  // Silently populate local system font suggestions once when Appearance tab opens
+  useEffect(() => {
+    if (!open || tab !== 'appearance' || localFonts.length > 0 || !window.queryLocalFonts) return
+    let cancelled = false
+    void window
+      .queryLocalFonts()
+      .then((list) => {
+        if (cancelled) return
+        const families = Array.from(new Set(list.map((item) => item.family).filter(Boolean))).sort(
+          (a, b) => a.localeCompare(b, 'zh-CN')
+        )
+        setLocalFonts(families)
+      })
+      .catch(() => {
+        // Ignore silent font permission errors; manual input stays available
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open, tab, localFonts.length])
 
   if (!open) return null
 
@@ -249,34 +284,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       paperWidth,
       paperMarginX,
       pdfFitWidth,
+      pdfLayoutMode,
       readerFontFamily,
       uiFontFamily,
       accentColor,
       paperBgPreset,
       ...patch
     })
-  }
-
-  const handleLoadLocalFonts = async (): Promise<void> => {
-    if (!window.queryLocalFonts) {
-      setFontLoadStatus('当前运行环境不支持枚举系统字体，请直接输入字体英文或中文名。')
-      return
-    }
-    try {
-      setFontLoadStatus('正在读取本机字体…')
-      const list = await window.queryLocalFonts()
-      const families = Array.from(new Set(list.map((item) => item.family).filter(Boolean))).sort((a, b) =>
-        a.localeCompare(b, 'zh-CN')
-      )
-      setLocalFonts(families)
-      setFontLoadStatus(
-        families.length > 0
-          ? `已读取 ${families.length} 个本机字体，可在输入框下拉挑选或直接输入。`
-          : '未获取到可用字体，请手动输入字体名。'
-      )
-    } catch {
-      setFontLoadStatus('未能读取本机字体权限，可直接在输入框键入字体名。')
-    }
   }
 
   const handleResetAppearance = (): void => {
@@ -661,335 +675,369 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </section>
           )}
 
-          {tab === 'appearance' && (
-            <>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  paddingBottom: 6,
-                  borderBottom: '1px solid var(--border-subtle)'
-                }}
-              >
-                <span style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                  所有外观与版面调整实时生效预览，点「保存设置」后持久化。
-                </span>
-                <button className="btn-secondary btn-sm" onClick={handleResetAppearance}>
-                  <RotateCcw size={12} />
-                  <span>恢复默认外观</span>
-                </button>
-              </div>
+          {tab === 'appearance' &&
+            (() => {
+              const previewPalette = getPaperPalette(theme, paperBgPreset)
+              const previewAccent = computeAccentTokens(accentColor, theme)
+              const previewUiStack = resolveFontStack(uiFontFamily, 'ui')
+              const previewReaderStack = resolveFontStack(readerFontFamily, 'reader', previewUiStack)
+              const widthPct = Math.round(48 + ((paperWidth - 640) / (1400 - 640)) * 46)
+              const padPx = Math.round(8 + ((paperMarginX - 16) / (96 - 16)) * 20)
+              const readerTilePresets = FONT_PRESETS.filter((f) =>
+                ['', 'serif', 'kaiti'].includes(f.id)
+              )
+              const uiTilePresets = FONT_PRESETS.filter((f) => ['', 'serif'].includes(f.id))
 
-              <section>
-                <h3 className="form-section-title">主题、强调色与纸张底色</h3>
-                <div className="form-field">
-                  <label className="form-label">明暗主题</label>
-                  <div style={{ display: 'flex', gap: 8 }}>
+              return (
+                <>
+                  {/* 1. Live visual mini-page preview */}
+                  <div
+                    className="appearance-mini-stage"
+                    style={{ background: previewPalette.bgApp, fontFamily: previewUiStack }}
+                  >
                     <button
-                      className={`preset-chip ${theme === 'light' ? 'active' : ''}`}
-                      onClick={() => {
-                        setTheme('light')
-                        emitAppearancePreview({ theme: 'light' })
+                      className="appearance-reset-btn"
+                      onClick={handleResetAppearance}
+                      title="恢复默认外观与排版"
+                    >
+                      <RotateCcw size={12} />
+                      <span>重置</span>
+                    </button>
+
+                    <div
+                      className="appearance-mini-sheet"
+                      style={{
+                        width: `${widthPct}%`,
+                        padding: `10px ${padPx}px`,
+                        background: previewPalette.bgPaper,
+                        color: theme === 'dark' ? '#e6e3da' : '#23221e',
+                        fontFamily: previewReaderStack
                       }}
                     >
-                      浅色日间
-                    </button>
-                    <button
-                      className={`preset-chip ${theme === 'dark' ? 'active' : ''}`}
-                      onClick={() => {
-                        setTheme('dark')
-                        emitAppearancePreview({ theme: 'dark' })
-                      }}
-                    >
-                      深色护眼
-                    </button>
-                  </div>
-                </div>
-
-                <div className="form-field">
-                  <label className="form-label">全局强调色</label>
-                  <div className="color-swatch-row">
-                    {ACCENT_PRESETS.map((preset) => {
-                      const active = accentColor === preset.id
-                      return (
-                        <button
-                          key={preset.label}
-                          className={`color-swatch ${active ? 'active' : ''}`}
-                          style={{ background: preset.swatch }}
-                          title={preset.label}
-                          aria-label={preset.label}
-                          onClick={() => {
-                            setAccentColor(preset.id)
-                            emitAppearancePreview({ accentColor: preset.id })
-                          }}
-                        />
-                      )
-                    })}
-                    <label className="color-picker-wrap" title="自定义十六进制强调色">
-                      <input
-                        type="color"
-                        className="color-picker-input"
-                        value={accentColor || (theme === 'dark' ? '#6ab097' : '#2f5e4e')}
-                        onChange={(e) => {
-                          const next = e.target.value.toLowerCase()
-                          setAccentColor(next)
-                          emitAppearancePreview({ accentColor: next })
-                        }}
-                      />
-                      <span>{accentColor ? accentColor.toUpperCase() : '自定义'}</span>
-                    </label>
-                  </div>
-                </div>
-
-                <div className="form-field" style={{ marginBottom: 0 }}>
-                  <label className="form-label">纸张与背景色调</label>
-                  <div className="paper-tint-grid">
-                    {PAPER_BG_PRESETS.map((p) => {
-                      const active = paperBgPreset === p.id
-                      return (
-                        <button
-                          key={p.id}
-                          className={`paper-tint-card ${active ? 'active' : ''}`}
-                          onClick={() => {
-                            setPaperBgPreset(p.id)
-                            emitAppearancePreview({ paperBgPreset: p.id })
+                      <div className="appearance-mini-head">
+                        <span
+                          className="appearance-mini-pill"
+                          style={{
+                            background: previewAccent.accent,
+                            color: previewAccent.accentText,
+                            fontFamily: previewUiStack
                           }}
                         >
-                          <span
-                            className="paper-tint-dot"
-                            style={{ background: theme === 'dark' ? p.swatchDark : p.swatchLight }}
-                          />
-                          <span>{p.label}</span>
-                        </button>
-                      )
-                    })}
+                          月光
+                        </span>
+                        <span
+                          className="appearance-mini-title"
+                          style={{ fontSize: Math.max(11.5, fontSize * 0.72) }}
+                        >
+                          纸张与排版预览
+                        </span>
+                      </div>
+                      <div
+                        className="appearance-mini-line"
+                        style={{
+                          fontSize: Math.max(10.5, fontSize * 0.64),
+                          color: theme === 'dark' ? '#b1ada2' : '#5c594f'
+                        }}
+                      >
+                        The quick brown fox · 静心阅读每一行文字
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </section>
 
-              <section>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    marginBottom: 8
-                  }}
-                >
-                  <h3 className="form-section-title" style={{ margin: 0 }}>
-                    字体设置
-                  </h3>
-                  <button className="btn-secondary btn-sm" onClick={() => void handleLoadLocalFonts()}>
-                    读取本机字体
-                  </button>
-                </div>
+                  {/* 2. Theme + Paper tint + Accent color */}
+                  <div className="appearance-row">
+                    <span className="appearance-row-label">底色</span>
+                    <div className="segmented-control">
+                      <button
+                        className={`segmented-btn ${theme === 'light' ? 'active' : ''}`}
+                        onClick={() => {
+                          setTheme('light')
+                          emitAppearancePreview({ theme: 'light' })
+                        }}
+                        title="浅色模式"
+                      >
+                        <Sun size={13} />
+                        <span>浅色</span>
+                      </button>
+                      <button
+                        className={`segmented-btn ${theme === 'dark' ? 'active' : ''}`}
+                        onClick={() => {
+                          setTheme('dark')
+                          emitAppearancePreview({ theme: 'dark' })
+                        }}
+                        title="深色模式"
+                      >
+                        <Moon size={13} />
+                        <span>深色</span>
+                      </button>
+                    </div>
 
-                {fontLoadStatus && (
-                  <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginBottom: 8 }}>
-                    {fontLoadStatus}
+                    <div className="paper-swatch-row">
+                      {PAPER_BG_PRESETS.map((p) => {
+                        const active = paperBgPreset === p.id
+                        const swatchBg = theme === 'dark' ? p.swatchDark : p.swatchLight
+                        const pal = theme === 'dark' ? p.dark : p.light
+                        return (
+                          <button
+                            key={p.id}
+                            className={`paper-swatch ${active ? 'active' : ''}`}
+                            style={{
+                              background: swatchBg,
+                              color: theme === 'dark' ? '#e6e3da' : '#23221e'
+                            }}
+                            title={p.label}
+                            aria-label={p.label}
+                            onClick={() => {
+                              setPaperBgPreset(p.id)
+                              emitAppearancePreview({ paperBgPreset: p.id })
+                            }}
+                          >
+                            <span
+                              className="paper-swatch-card"
+                              style={{ background: pal.bgPaper }}
+                            />
+                            <span className="paper-swatch-name">{p.label}</span>
+                          </button>
+                        )
+                      })}
+                    </div>
                   </div>
-                )}
 
-                <datalist id="moonbeam-local-fonts">
-                  {localFonts.map((fam) => (
-                    <option key={fam} value={fam} />
-                  ))}
-                </datalist>
+                  <div className="appearance-row">
+                    <span className="appearance-row-label">强调色</span>
+                    <div className="color-swatch-row">
+                      {ACCENT_PRESETS.map((preset) => {
+                        const active = accentColor === preset.id
+                        return (
+                          <button
+                            key={preset.label}
+                            className={`color-swatch ${active ? 'active' : ''}`}
+                            style={{ background: preset.swatch }}
+                            title={preset.label}
+                            aria-label={preset.label}
+                            onClick={() => {
+                              setAccentColor(preset.id)
+                              emitAppearancePreview({ accentColor: preset.id })
+                            }}
+                          >
+                            {active && <Check size={12} color="#ffffff" strokeWidth={3} />}
+                          </button>
+                        )
+                      })}
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                  <div className="form-field">
-                    <label className="form-label">流式正文字体（MD / DOCX / TXT）</label>
-                    <select
-                      className="form-select"
-                      value={
-                        FONT_PRESETS.some((f) => f.id === readerFontFamily)
-                          ? readerFontFamily
-                          : '__custom__'
-                      }
-                      onChange={(e) => {
-                        const val = e.target.value
-                        if (val === '__custom__') return
-                        setReaderFontFamily(val)
-                        emitAppearancePreview({ readerFontFamily: val })
+                      <label
+                        className={`color-picker-pill ${
+                          accentColor && !ACCENT_PRESETS.some((p) => p.id === accentColor)
+                            ? 'active'
+                            : ''
+                        }`}
+                        title="自定义颜色"
+                      >
+                        <Pipette size={12} />
+                        <input
+                          type="color"
+                          className="color-picker-native"
+                          value={accentColor || (theme === 'dark' ? '#6ab097' : '#2f5e4e')}
+                          onChange={(e) => {
+                            const next = e.target.value.toLowerCase()
+                            setAccentColor(next)
+                            emitAppearancePreview({ accentColor: next })
+                          }}
+                        />
+                        {accentColor && !ACCENT_PRESETS.some((p) => p.id === accentColor) && (
+                          <span>{accentColor.toUpperCase()}</span>
+                        )}
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* 3. Visual Aa Font selectors */}
+                  <datalist id="moonbeam-local-fonts">
+                    {localFonts.map((fam) => (
+                      <option key={fam} value={fam} />
+                    ))}
+                  </datalist>
+
+                  <div className="font-group-grid">
+                    <div className="font-group-card">
+                      <span className="appearance-row-label">正文字体</span>
+                      <div className="font-tile-row">
+                        {readerTilePresets.map((f) => {
+                          const active = readerFontFamily === f.id
+                          const shortLabel = f.id === '' ? '无衬线' : f.id === 'serif' ? '衬线' : '楷体'
+                          return (
+                            <button
+                              key={f.id || 'default'}
+                              className={`font-tile ${active ? 'active' : ''}`}
+                              title={f.label}
+                              onClick={() => {
+                                setReaderFontFamily(f.id)
+                                emitAppearancePreview({ readerFontFamily: f.id })
+                              }}
+                            >
+                              <span className="font-tile-aa" style={{ fontFamily: f.previewFamily }}>
+                                Aa
+                              </span>
+                              <span className="font-tile-name">{shortLabel}</span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                      <input
+                        className="form-input font-custom-input"
+                        list="moonbeam-local-fonts"
+                        value={
+                          FONT_PRESETS.some((f) => f.id === readerFontFamily)
+                            ? ''
+                            : readerFontFamily
+                        }
+                        onChange={(e) => {
+                          const next = e.target.value
+                          setReaderFontFamily(next)
+                          emitAppearancePreview({ readerFontFamily: next })
+                        }}
+                        placeholder="其他本机字体…"
+                      />
+                    </div>
+
+                    <div className="font-group-card">
+                      <span className="appearance-row-label">界面字体</span>
+                      <div className="font-tile-row">
+                        {uiTilePresets.map((f) => {
+                          const active = uiFontFamily === f.id
+                          const shortLabel = f.id === '' ? '系统' : '衬线'
+                          return (
+                            <button
+                              key={f.id || 'default'}
+                              className={`font-tile ${active ? 'active' : ''}`}
+                              title={f.label}
+                              onClick={() => {
+                                setUiFontFamily(f.id)
+                                emitAppearancePreview({ uiFontFamily: f.id })
+                              }}
+                            >
+                              <span className="font-tile-aa" style={{ fontFamily: f.previewFamily }}>
+                                Aa
+                              </span>
+                              <span className="font-tile-name">{shortLabel}</span>
+                            </button>
+                          )
+                        })}
+                      </div>
+                      <input
+                        className="form-input font-custom-input"
+                        list="moonbeam-local-fonts"
+                        value={FONT_PRESETS.some((f) => f.id === uiFontFamily) ? '' : uiFontFamily}
+                        onChange={(e) => {
+                          const next = e.target.value
+                          setUiFontFamily(next)
+                          emitAppearancePreview({ uiFontFamily: next })
+                        }}
+                        placeholder="其他本机字体…"
+                      />
+                    </div>
+                  </div>
+
+                  {/* 4. Compact sliders + PDF segmented controls */}
+                  <div className="layout-slider-grid">
+                    <div className="layout-slider-item">
+                      <div className="layout-slider-head">
+                        <span>字号</span>
+                        <strong>{fontSize.toFixed(1)} px</strong>
+                      </div>
+                      <input
+                        type="range"
+                        min={14.5}
+                        max={20}
+                        step={0.5}
+                        value={fontSize}
+                        onChange={(e) => {
+                          const v = Number(e.target.value)
+                          setFontSize(v)
+                          emitAppearancePreview({ fontSize: v })
+                        }}
+                      />
+                    </div>
+
+                    <div className="layout-slider-item">
+                      <div className="layout-slider-head">
+                        <span>纸宽</span>
+                        <strong>{paperWidth} px</strong>
+                      </div>
+                      <input
+                        type="range"
+                        min={640}
+                        max={1400}
+                        step={20}
+                        value={paperWidth}
+                        onChange={(e) => {
+                          const v = Number(e.target.value)
+                          setPaperWidth(v)
+                          emitAppearancePreview({ paperWidth: v })
+                        }}
+                      />
+                    </div>
+
+                    <div className="layout-slider-item">
+                      <div className="layout-slider-head">
+                        <span>边距</span>
+                        <strong>{paperMarginX} px</strong>
+                      </div>
+                      <input
+                        type="range"
+                        min={16}
+                        max={96}
+                        step={2}
+                        value={paperMarginX}
+                        onChange={(e) => {
+                          const v = Number(e.target.value)
+                          setPaperMarginX(v)
+                          emitAppearancePreview({ paperMarginX: v })
+                        }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="appearance-row" style={{ marginBottom: 0 }}>
+                    <span className="appearance-row-label">PDF</span>
+                    <div className="segmented-control">
+                      <button
+                        className={`segmented-btn ${pdfLayoutMode === 'scroll' ? 'active' : ''}`}
+                        onClick={() => {
+                          setPdfLayoutMode('scroll')
+                          emitAppearancePreview({ pdfLayoutMode: 'scroll' })
+                        }}
+                      >
+                        <ScrollText size={13} />
+                        <span>连续</span>
+                      </button>
+                      <button
+                        className={`segmented-btn ${pdfLayoutMode === 'paged' ? 'active' : ''}`}
+                        onClick={() => {
+                          setPdfLayoutMode('paged')
+                          emitAppearancePreview({ pdfLayoutMode: 'paged' })
+                        }}
+                      >
+                        <BookOpen size={13} />
+                        <span>单页</span>
+                      </button>
+                    </div>
+
+                    <button
+                      className={`segmented-btn standalone ${pdfFitWidth ? 'active' : ''}`}
+                      onClick={() => {
+                        const next = !pdfFitWidth
+                        setPdfFitWidth(next)
+                        emitAppearancePreview({ pdfFitWidth: next })
                       }}
                     >
-                      {FONT_PRESETS.map((f) => (
-                        <option key={f.id || 'default'} value={f.id}>
-                          {f.label}
-                        </option>
-                      ))}
-                      {!FONT_PRESETS.some((f) => f.id === readerFontFamily) && (
-                        <option value="__custom__">自定义：{readerFontFamily}</option>
-                      )}
-                    </select>
-                    <input
-                      className="form-input"
-                      list="moonbeam-local-fonts"
-                      value={
-                        FONT_PRESETS.some((f) => f.id === readerFontFamily) ? '' : readerFontFamily
-                      }
-                      onChange={(e) => {
-                        const next = e.target.value
-                        setReaderFontFamily(next)
-                        emitAppearancePreview({ readerFontFamily: next })
-                      }}
-                      placeholder="输入本机字体名（留空用上方预设）"
-                    />
+                      <MoveHorizontal size={13} />
+                      <span>适应宽度</span>
+                    </button>
                   </div>
-
-                  <div className="form-field">
-                    <label className="form-label">界面 UI 字体（顶栏 / 侧栏 / 气泡）</label>
-                    <select
-                      className="form-select"
-                      value={
-                        FONT_PRESETS.some((f) => f.id === uiFontFamily) ? uiFontFamily : '__custom__'
-                      }
-                      onChange={(e) => {
-                        const val = e.target.value
-                        if (val === '__custom__') return
-                        setUiFontFamily(val)
-                        emitAppearancePreview({ uiFontFamily: val })
-                      }}
-                    >
-                      {FONT_PRESETS.map((f) => (
-                        <option key={f.id || 'default'} value={f.id}>
-                          {f.label}
-                        </option>
-                      ))}
-                      {!FONT_PRESETS.some((f) => f.id === uiFontFamily) && (
-                        <option value="__custom__">自定义：{uiFontFamily}</option>
-                      )}
-                    </select>
-                    <input
-                      className="form-input"
-                      list="moonbeam-local-fonts"
-                      value={FONT_PRESETS.some((f) => f.id === uiFontFamily) ? '' : uiFontFamily}
-                      onChange={(e) => {
-                        const next = e.target.value
-                        setUiFontFamily(next)
-                        emitAppearancePreview({ uiFontFamily: next })
-                      }}
-                      placeholder="输入本机字体名（留空用上方预设）"
-                    />
-                  </div>
-                </div>
-
-                <div
-                  className="font-preview-box"
-                  style={{
-                    fontFamily: resolveFontStack(
-                      readerFontFamily,
-                      'reader',
-                      resolveFontStack(uiFontFamily, 'ui')
-                    ),
-                    fontSize: `${fontSize}px`
-                  }}
-                >
-                  月光伴读预览：The quick brown fox jumps over the lazy dog. 汉字与公式排版清晰从容，不可用字体将自动平滑回退。
-                </div>
-              </section>
-
-              <section>
-                <h3 className="form-section-title">版面宽度、页边距与 PDF 排版</h3>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 12 }}>
-                  <div className="form-field" style={{ marginBottom: 0 }}>
-                    <label className="form-label">正文字号：{fontSize.toFixed(1)} px</label>
-                    <input
-                      type="range"
-                      min={14.5}
-                      max={20}
-                      step={0.5}
-                      value={fontSize}
-                      onChange={(e) => {
-                        const v = Number(e.target.value)
-                        setFontSize(v)
-                        emitAppearancePreview({ fontSize: v })
-                      }}
-                    />
-                  </div>
-                  <div className="form-field" style={{ marginBottom: 0 }}>
-                    <label className="form-label">正文宽度：{paperWidth} px</label>
-                    <input
-                      type="range"
-                      min={640}
-                      max={1400}
-                      step={20}
-                      value={paperWidth}
-                      onChange={(e) => {
-                        const v = Number(e.target.value)
-                        setPaperWidth(v)
-                        emitAppearancePreview({ paperWidth: v })
-                      }}
-                    />
-                  </div>
-                  <div className="form-field" style={{ marginBottom: 0 }}>
-                    <label className="form-label">左右边距：{paperMarginX} px</label>
-                    <input
-                      type="range"
-                      min={16}
-                      max={96}
-                      step={2}
-                      value={paperMarginX}
-                      onChange={(e) => {
-                        const v = Number(e.target.value)
-                        setPaperMarginX(v)
-                        emitAppearancePreview({ paperMarginX: v })
-                      }}
-                    />
-                  </div>
-                </div>
-
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: '1fr 1fr',
-                    gap: 10,
-                    marginTop: 12,
-                    alignItems: 'end'
-                  }}
-                >
-                  <div className="form-field" style={{ marginBottom: 0 }}>
-                    <label className="form-label">PDF 排版模式</label>
-                    <select
-                      className="form-select"
-                      value={pdfLayoutMode}
-                      onChange={(e) => setPdfLayoutMode(e.target.value as PdfLayoutMode)}
-                    >
-                      <option value="scroll">连续排列</option>
-                      <option value="paged">单页翻页</option>
-                    </select>
-                  </div>
-
-                  <label
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 8,
-                      height: 35,
-                      padding: '0 10px',
-                      borderRadius: 8,
-                      border: '1px solid var(--border-strong)',
-                      background: 'var(--bg-elevated)',
-                      fontSize: 12.5,
-                      cursor: 'pointer'
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={pdfFitWidth}
-                      onChange={(e) => {
-                        const v = e.target.checked
-                        setPdfFitWidth(v)
-                        emitAppearancePreview({ pdfFitWidth: v })
-                      }}
-                    />
-                    <span>PDF 默认适应阅读区宽度</span>
-                  </label>
-                </div>
-              </section>
-            </>
-          )}
+                </>
+              )
+            })()}
 
           {tab === 'general' && (
             <>
