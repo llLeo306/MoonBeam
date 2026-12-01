@@ -212,3 +212,48 @@ test('Shared 8 highlight colors, concise default AI prompts, search providers, a
     'SettingsModal should fetch and render app version'
   )
 })
+
+test('First-tier enhancements (#3 theme accent/tint, #7 width/margins/PDF fit-width, #9 custom fonts) are wired cleanly', () => {
+  const appearanceSrc = fs.readFileSync(path.resolve('src/shared/appearance.ts'), 'utf8')
+  for (const sym of [
+    'clampPaperWidth',
+    'clampPaperMarginX',
+    'resolveFontStack',
+    'computeAccentTokens',
+    'getPaperPalette',
+    'PAPER_BG_PRESETS'
+  ]) {
+    assert.ok(appearanceSrc.includes(sym), `Missing appearance helper: ${sym}`)
+  }
+
+  const settingsMainSrc = fs.readFileSync(path.resolve('src/main/settings.ts'), 'utf8')
+  for (const field of [
+    'paperWidth',
+    'paperMarginX',
+    'pdfFitWidth',
+    'readerFontFamily',
+    'uiFontFamily',
+    'accentColor',
+    'paperBgPreset'
+  ]) {
+    assert.ok(settingsMainSrc.includes(field), `Missing persisted setting field: ${field}`)
+  }
+
+  const mainIndexSrc = fs.readFileSync(path.resolve('src/main/index.ts'), 'utf8')
+  assert.ok(
+    mainIndexSrc.includes('local-fonts') && mainIndexSrc.includes('getWindowBgColor'),
+    'Main process should allow local-fonts permission and sync paperBgPreset window background'
+  )
+
+  const pdfSrc = fs.readFileSync(path.resolve('src/renderer/src/components/PdfReader.tsx'), 'utf8')
+  assert.ok(
+    pdfSrc.includes('ResizeObserver') && pdfSrc.includes('effectiveZoom'),
+    'PdfReader should compute fitWidth zoom via ResizeObserver'
+  )
+
+  const flowSrc = fs.readFileSync(path.resolve('src/renderer/src/components/FlowReader.tsx'), 'utf8')
+  assert.ok(
+    flowSrc.includes('paperWidth') && flowSrc.includes('scrollRatioRef'),
+    'FlowReader should apply paperWidth and preserve scroll position on layout/font change'
+  )
+})

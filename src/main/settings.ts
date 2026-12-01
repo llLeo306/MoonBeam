@@ -1,5 +1,13 @@
 import fs from 'node:fs'
 import { safeStorage } from 'electron'
+import {
+  clampPaperMarginX,
+  clampPaperWidth,
+  DEFAULT_APPEARANCE,
+  sanitizeFontSetting,
+  sanitizeHexColor,
+  sanitizePaperBgPreset
+} from '../shared/appearance'
 import { DEFAULT_PROMPTS, LEGACY_DEFAULT_PROMPTS } from '../shared/defaultPrompts'
 import type {
   AppSettings,
@@ -7,6 +15,7 @@ import type {
   CloseBehavior,
   CustomModelPreset,
   CustomPrompts,
+  PaperBgPreset,
   PdfLayoutMode,
   SearchProvider
 } from '../shared/types'
@@ -26,6 +35,13 @@ interface StoredSettings {
   encryptedAiSearchApiKey?: string
   aiSearchExtraBody: string
   fontSize: number
+  paperWidth: number
+  paperMarginX: number
+  pdfFitWidth: boolean
+  readerFontFamily: string
+  uiFontFamily: string
+  accentColor: string
+  paperBgPreset: PaperBgPreset
   customPrompts: CustomPrompts
   temperature: number
   maxTokens: number | null
@@ -44,7 +60,14 @@ const DEFAULT_SETTINGS: StoredSettings = {
   aiSearchBaseUrl: '',
   aiSearchModel: '',
   aiSearchExtraBody: '',
-  fontSize: 16.5,
+  fontSize: DEFAULT_APPEARANCE.fontSize,
+  paperWidth: DEFAULT_APPEARANCE.paperWidth,
+  paperMarginX: DEFAULT_APPEARANCE.paperMarginX,
+  pdfFitWidth: DEFAULT_APPEARANCE.pdfFitWidth,
+  readerFontFamily: DEFAULT_APPEARANCE.readerFontFamily,
+  uiFontFamily: DEFAULT_APPEARANCE.uiFontFamily,
+  accentColor: DEFAULT_APPEARANCE.accentColor,
+  paperBgPreset: DEFAULT_APPEARANCE.paperBgPreset,
   customPrompts: { ...DEFAULT_PROMPTS },
   temperature: 0.35,
   maxTokens: null,
@@ -147,6 +170,13 @@ export class SettingsStore {
           typeof raw.fontSize === 'number' && raw.fontSize >= 14 && raw.fontSize <= 22
             ? raw.fontSize
             : DEFAULT_SETTINGS.fontSize,
+        paperWidth: clampPaperWidth(raw.paperWidth),
+        paperMarginX: clampPaperMarginX(raw.paperMarginX),
+        pdfFitWidth: Boolean(raw.pdfFitWidth),
+        readerFontFamily: sanitizeFontSetting(raw.readerFontFamily),
+        uiFontFamily: sanitizeFontSetting(raw.uiFontFamily),
+        accentColor: sanitizeHexColor(raw.accentColor),
+        paperBgPreset: sanitizePaperBgPreset(raw.paperBgPreset),
         customPrompts: migratePrompts(raw.customPrompts),
         temperature:
           typeof raw.temperature === 'number' && raw.temperature >= 0 && raw.temperature <= 1.5
@@ -190,6 +220,13 @@ export class SettingsStore {
       aiSearchApiKeyPreview: maskKey(aiSearchApiKey),
       aiSearchExtraBody: this.state.aiSearchExtraBody,
       fontSize: this.state.fontSize,
+      paperWidth: this.state.paperWidth,
+      paperMarginX: this.state.paperMarginX,
+      pdfFitWidth: this.state.pdfFitWidth,
+      readerFontFamily: this.state.readerFontFamily,
+      uiFontFamily: this.state.uiFontFamily,
+      accentColor: this.state.accentColor,
+      paperBgPreset: this.state.paperBgPreset,
       customPrompts: { ...DEFAULT_PROMPTS, ...this.state.customPrompts },
       temperature: this.state.temperature,
       maxTokens: this.state.maxTokens,
@@ -270,6 +307,27 @@ export class SettingsStore {
     }
     if (patch.fontSize !== undefined) {
       this.state.fontSize = Math.min(22, Math.max(14, Number(patch.fontSize)))
+    }
+    if (patch.paperWidth !== undefined) {
+      this.state.paperWidth = clampPaperWidth(patch.paperWidth)
+    }
+    if (patch.paperMarginX !== undefined) {
+      this.state.paperMarginX = clampPaperMarginX(patch.paperMarginX)
+    }
+    if (patch.pdfFitWidth !== undefined) {
+      this.state.pdfFitWidth = Boolean(patch.pdfFitWidth)
+    }
+    if (patch.readerFontFamily !== undefined) {
+      this.state.readerFontFamily = sanitizeFontSetting(patch.readerFontFamily)
+    }
+    if (patch.uiFontFamily !== undefined) {
+      this.state.uiFontFamily = sanitizeFontSetting(patch.uiFontFamily)
+    }
+    if (patch.accentColor !== undefined) {
+      this.state.accentColor = sanitizeHexColor(patch.accentColor)
+    }
+    if (patch.paperBgPreset !== undefined) {
+      this.state.paperBgPreset = sanitizePaperBgPreset(patch.paperBgPreset)
     }
     if (patch.customPrompts !== undefined) {
       const next = { ...this.state.customPrompts }

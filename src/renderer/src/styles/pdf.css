@@ -47,7 +47,7 @@
 }
 
 .pdf-text-layer ::selection {
-  background: rgba(47, 94, 78, 0.28);
+  background: var(--accent-ring);
 }
 
 .pdf-page-shell.capture-mode .pdf-text-layer {
@@ -106,7 +106,7 @@
 
 @keyframes pdfBoxFlash {
   0% {
-    box-shadow: 0 0 0 6px rgba(47, 94, 78, 0.45);
+    box-shadow: 0 0 0 6px var(--accent-flash);
   }
   100% {
     box-shadow: 0 0 0 0 transparent;
@@ -118,7 +118,7 @@
   position: absolute;
   z-index: 5;
   border: 2px dashed var(--accent);
-  background: rgba(47, 94, 78, 0.14);
+  background: var(--accent-marquee);
   pointer-events: none;
 }
 

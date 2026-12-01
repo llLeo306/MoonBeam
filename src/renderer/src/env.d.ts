@@ -6,9 +6,17 @@ declare module '*?url' {
   export default src
 }
 
+interface LocalFontData {
+  family: string
+  fullName: string
+  postscriptName: string
+  style: string
+}
+
 declare global {
   interface Window {
     api: BanduApi
+    queryLocalFonts?: () => Promise<LocalFontData[]>
   }
 }
 

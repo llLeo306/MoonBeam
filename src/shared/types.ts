@@ -1,7 +1,8 @@
+import type { PaperBgPreset } from './appearance'
 import type { CustomPrompts } from './defaultPrompts'
 import type { HighlightColor } from './highlightColors'
 
-export type { CustomPrompts, HighlightColor }
+export type { CustomPrompts, HighlightColor, PaperBgPreset }
 
 export type DocFormat = 'pdf' | 'md' | 'docx' | 'txt'
 
@@ -164,6 +165,13 @@ export interface AppSettings {
   aiSearchApiKeyPreview: string
   aiSearchExtraBody: string
   fontSize: number
+  paperWidth: number
+  paperMarginX: number
+  pdfFitWidth: boolean
+  readerFontFamily: string
+  uiFontFamily: string
+  accentColor: string
+  paperBgPreset: PaperBgPreset
   customPrompts: CustomPrompts
   temperature: number
   maxTokens: number | null
@@ -189,6 +197,13 @@ export interface AppSettingsUpdate {
   clearAiSearchApiKey?: boolean
   aiSearchExtraBody?: string
   fontSize?: number
+  paperWidth?: number
+  paperMarginX?: number
+  pdfFitWidth?: boolean
+  readerFontFamily?: string
+  uiFontFamily?: string
+  accentColor?: string
+  paperBgPreset?: PaperBgPreset
   customPrompts?: Partial<CustomPrompts>
   temperature?: number
   maxTokens?: number | null

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import * as pdfjsLib from 'pdfjs-dist'
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist'
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
@@ -18,12 +18,14 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl
 interface PdfReaderProps {
   docId: string
   zoom: number
+  fitWidth: boolean
   layoutMode: PdfLayoutMode
   captureMode: boolean
   initialScrollPos: number
   notes: NoteRecord[]
   jumpTarget: { anchor: DocumentAnchor; noteId?: string; nonce: number } | null
   pageJumpRequest: { page: number; nonce: number } | null
+  onFitZoomChange?: (zoom: number) => void
   onParsed: (toc: TocItem[], chunks: DocChunkInput[], totalPages: number) => void
   onCurrentPageChange: (page: number) => void
   onSelect: (payload: PopoverSelectionPayload) => void
@@ -444,12 +446,14 @@ const PdfPageView: React.FC<PdfPageViewProps> = ({
 export const PdfReader: React.FC<PdfReaderProps> = ({
   docId,
   zoom,
+  fitWidth,
   layoutMode,
   captureMode,
   initialScrollPos,
   notes,
   jumpTarget,
   pageJumpRequest,
+  onFitZoomChange,
   onParsed,
   onCurrentPageChange,
   onSelect,
@@ -462,10 +466,13 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
   const pageShellsRef = useRef<Map<number, HTMLDivElement>>(new Map())
   const chunksRef = useRef<DocChunkInput[]>([])
   const scrollTimerRef = useRef<number | null>(null)
+  const scrollRatioRef = useRef(0)
+  const currentVisiblePageRef = useRef(1)
 
   const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null)
   const [pagesMeta, setPagesMeta] = useState<PageMeta[]>([])
   const [activePagedNumber, setActivePagedNumber] = useState(1)
+  const [stageInnerWidth, setStageInnerWidth] = useState(0)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [altHeld, setAltHeld] = useState(false)
@@ -475,6 +482,51 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
     if (el) pageShellsRef.current.set(pageNumber, el)
     else pageShellsRef.current.delete(pageNumber)
   }, [])
+
+  // Measure reader stage inner width for PDF fit-width mode
+  useEffect(() => {
+    const el = stageRef.current
+    if (!el) return
+    const updateWidth = (): void => {
+      // Subtract horizontal padding (24px * 2) + small buffer for scrollbar
+      setStageInnerWidth(Math.max(320, el.clientWidth - 56))
+    }
+    updateWidth()
+    const observer = new ResizeObserver(updateWidth)
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  const refPageWidth =
+    layoutMode === 'paged'
+      ? (pagesMeta[activePagedNumber - 1]?.width ?? pagesMeta[0]?.width ?? 0)
+      : (pagesMeta[currentVisiblePageRef.current - 1]?.width ?? pagesMeta[0]?.width ?? 0)
+
+  const effectiveZoom = useMemo(() => {
+    if (fitWidth && stageInnerWidth > 0 && refPageWidth > 0) {
+      return Number(Math.min(2.4, Math.max(0.6, stageInnerWidth / refPageWidth)).toFixed(3))
+    }
+    return zoom
+  }, [fitWidth, stageInnerWidth, refPageWidth, zoom])
+
+  useEffect(() => {
+    onFitZoomChange?.(effectiveZoom)
+  }, [effectiveZoom, onFitZoomChange])
+
+  // Preserve scroll position proportionally when zoom or fit-width recalculates
+  useLayoutEffect(() => {
+    if (layoutMode !== 'scroll' || loading || loadError) return
+    const stage = stageRef.current
+    const ratio = scrollRatioRef.current
+    if (!stage || ratio <= 0) return
+    const rafId = requestAnimationFrame(() => {
+      const maxScroll = stage.scrollHeight - stage.clientHeight
+      if (maxScroll > 0) {
+        stage.scrollTop = Math.round(ratio * maxScroll)
+      }
+    })
+    return () => cancelAnimationFrame(rafId)
+  }, [effectiveZoom, layoutMode, loading, loadError])
 
   // Track Alt key state for Alt+Drag marquee hint
   useEffect(() => {
@@ -709,12 +761,19 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
       }
     }
     onCurrentPageChange(bestPage)
+    currentVisiblePageRef.current = bestPage
   }
 
   const handleScroll = (): void => {
     updateCurrentVisiblePage()
     const stage = stageRef.current
     if (!stage) return
+    const maxScroll = stage.scrollHeight - stage.clientHeight
+    if (maxScroll > 0) {
+      scrollRatioRef.current = Math.min(1, Math.max(0, stage.scrollTop / maxScroll))
+    } else {
+      scrollRatioRef.current = 0
+    }
     if (scrollTimerRef.current) window.clearTimeout(scrollTimerRef.current)
     const top = stage.scrollTop
     scrollTimerRef.current = window.setTimeout(() => {
@@ -748,7 +807,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
               key={pagedMeta.pageNumber}
               pdf={pdfDoc}
               meta={pagedMeta}
-              zoom={zoom}
+              zoom={effectiveZoom}
               captureMode={captureMode}
               altHeld={altHeld}
               forceVisible
@@ -793,7 +852,7 @@ export const PdfReader: React.FC<PdfReaderProps> = ({
                 key={meta.pageNumber}
                 pdf={pdfDoc}
                 meta={meta}
-                zoom={zoom}
+                zoom={effectiveZoom}
                 captureMode={captureMode}
                 altHeld={altHeld}
                 pageNotes={notes.filter(

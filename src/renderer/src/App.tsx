@@ -1,4 +1,10 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  computeAccentTokens,
+  DEFAULT_APPEARANCE,
+  getPaperPalette,
+  resolveFontStack
+} from '../../shared/appearance'
 import { DEFAULT_PROMPTS } from '../../shared/defaultPrompts'
 import type {
   AppSettings,
@@ -39,7 +45,14 @@ const DEFAULT_SETTINGS: AppSettings = {
   hasAiSearchApiKey: false,
   aiSearchApiKeyPreview: '',
   aiSearchExtraBody: '',
-  fontSize: 16.5,
+  fontSize: DEFAULT_APPEARANCE.fontSize,
+  paperWidth: DEFAULT_APPEARANCE.paperWidth,
+  paperMarginX: DEFAULT_APPEARANCE.paperMarginX,
+  pdfFitWidth: DEFAULT_APPEARANCE.pdfFitWidth,
+  readerFontFamily: DEFAULT_APPEARANCE.readerFontFamily,
+  uiFontFamily: DEFAULT_APPEARANCE.uiFontFamily,
+  accentColor: DEFAULT_APPEARANCE.accentColor,
+  paperBgPreset: DEFAULT_APPEARANCE.paperBgPreset,
   customPrompts: { ...DEFAULT_PROMPTS },
   temperature: 0.35,
   maxTokens: null,
@@ -65,6 +78,7 @@ export const App: React.FC = () => {
   const [selection, setSelection] = useState<PopoverSelectionPayload | null>(null)
   const [attachedTutorContext, setAttachedTutorContext] = useState<AttachedTutorContext | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [previewAppearance, setPreviewAppearance] = useState<Partial<AppSettings> | null>(null)
   const [isFullscreen, setIsFullscreen] = useState(false)
   const [isMaximized, setIsMaximized] = useState(false)
   const [topbarRevealed, setTopbarRevealed] = useState(false)
@@ -73,6 +87,7 @@ export const App: React.FC = () => {
   const [pdfPage, setPdfPage] = useState(1)
   const [pdfTotalPages, setPdfTotalPages] = useState(0)
   const [pdfZoom, setPdfZoom] = useState(1.2)
+  const [pdfFitZoom, setPdfFitZoom] = useState<number | null>(null)
   const [flowZoom, setFlowZoom] = useState(1.0)
   const [captureMode, setCaptureMode] = useState(false)
   const [pdfPageJump, setPdfPageJump] = useState<{ page: number; nonce: number } | null>(null)
@@ -128,11 +143,43 @@ export const App: React.FC = () => {
     toastTimerRef.current = window.setTimeout(() => setToast(null), 3200)
   }, [])
 
-  // Apply theme, paper font size, and native window title
+  const effectiveSettings = useMemo<AppSettings>(
+    () => (previewAppearance ? { ...settings, ...previewAppearance } : settings),
+    [settings, previewAppearance]
+  )
+
+  // Apply theme, accent palette, paper surface, typography, and layout CSS tokens
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', settings.theme)
-    document.documentElement.style.setProperty('--reader-font-size', `${settings.fontSize}px`)
-  }, [settings.theme, settings.fontSize])
+    const root = document.documentElement
+    const activeTheme = effectiveSettings.theme
+    root.setAttribute('data-theme', activeTheme)
+
+    const accentTokens = computeAccentTokens(effectiveSettings.accentColor, activeTheme)
+    const palette = getPaperPalette(activeTheme, effectiveSettings.paperBgPreset)
+    const uiStack = resolveFontStack(effectiveSettings.uiFontFamily, 'ui')
+    const readerStack = resolveFontStack(effectiveSettings.readerFontFamily, 'reader', uiStack)
+
+    root.style.setProperty('--reader-font-size', `${effectiveSettings.fontSize}px`)
+    root.style.setProperty('--paper-max-width', `${effectiveSettings.paperWidth}px`)
+    root.style.setProperty('--paper-padding-x', `${effectiveSettings.paperMarginX}px`)
+    root.style.setProperty('--font-ui', uiStack)
+    root.style.setProperty('--font-reader', readerStack)
+
+    root.style.setProperty('--accent', accentTokens.accent)
+    root.style.setProperty('--accent-hover', accentTokens.accentHover)
+    root.style.setProperty('--accent-soft', accentTokens.accentSoft)
+    root.style.setProperty('--accent-text', accentTokens.accentText)
+    root.style.setProperty('--accent-ring', accentTokens.accentRing)
+    root.style.setProperty('--accent-marquee', accentTokens.accentMarquee)
+    root.style.setProperty('--accent-drop', accentTokens.accentDrop)
+    root.style.setProperty('--accent-flash', accentTokens.accentFlash)
+
+    root.style.setProperty('--bg-app', palette.bgApp)
+    root.style.setProperty('--bg-paper', palette.bgPaper)
+    root.style.setProperty('--bg-elevated', palette.bgElevated)
+    root.style.setProperty('--bg-muted', palette.bgMuted)
+    root.style.setProperty('--bg-hover', palette.bgHover)
+  }, [effectiveSettings])
 
   useEffect(() => {
     document.title = activeDoc ? `${activeDoc.title} - MoonBeam` : 'MoonBeam'
@@ -324,11 +371,20 @@ export const App: React.FC = () => {
 
   const handleToggleTheme = useCallback(async () => {
     const next = settings.theme === 'light' ? 'dark' : 'light'
-    document.documentElement.setAttribute('data-theme', next)
     setSettings((prev) => ({ ...prev, theme: next }))
     const updated = await window.api.saveSettings({ theme: next })
     setSettings(updated)
   }, [settings.theme])
+
+  const handleTogglePdfFitWidth = useCallback(async () => {
+    const next = !effectiveSettings.pdfFitWidth
+    if (!next && pdfFitZoom !== null) {
+      setPdfZoom(Number(Math.min(2.4, Math.max(0.6, pdfFitZoom)).toFixed(2)))
+    }
+    setSettings((prev) => ({ ...prev, pdfFitWidth: next }))
+    const updated = await window.api.saveSettings({ pdfFitWidth: next })
+    setSettings(updated)
+  }, [effectiveSettings.pdfFitWidth, pdfFitZoom])
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -435,15 +491,22 @@ export const App: React.FC = () => {
           doc={activeDoc}
           leftOpen={leftOpen}
           rightOpen={rightOpen}
-          theme={settings.theme}
+          theme={effectiveSettings.theme}
           isFullscreen={isFullscreen}
           isMaximized={isMaximized}
           pdfPage={pdfPage}
           pdfTotalPages={pdfTotalPages}
-          zoom={isPdf ? pdfZoom : flowZoom}
+          zoom={
+            isPdf
+              ? effectiveSettings.pdfFitWidth && pdfFitZoom !== null
+                ? pdfFitZoom
+                : pdfZoom
+              : flowZoom
+          }
           minZoom={isPdf ? 0.6 : 0.75}
           maxZoom={isPdf ? 2.4 : 1.65}
           zoomStep={isPdf ? 0.15 : 0.1}
+          pdfFitWidth={effectiveSettings.pdfFitWidth}
           captureMode={captureMode}
           onToggleLeft={() => setLeftOpen((v) => !v)}
           onToggleRight={() => setRightOpen((v) => !v)}
@@ -451,7 +514,18 @@ export const App: React.FC = () => {
           onToggleTheme={() => void handleToggleTheme()}
           onOpenSettings={() => setSettingsOpen(true)}
           onToggleFullscreen={() => void window.api.toggleFullscreen()}
-          onZoomChange={(next) => (isPdf ? setPdfZoom(next) : setFlowZoom(next))}
+          onZoomChange={(next) => {
+            if (isPdf) {
+              if (effectiveSettings.pdfFitWidth) {
+                setSettings((prev) => ({ ...prev, pdfFitWidth: false }))
+                void window.api.saveSettings({ pdfFitWidth: false }).then(setSettings)
+              }
+              setPdfZoom(next)
+            } else {
+              setFlowZoom(next)
+            }
+          }}
+          onTogglePdfFitWidth={() => void handleTogglePdfFitWidth()}
           onPdfJumpPage={(page) => setPdfPageJump({ page, nonce: Date.now() })}
           onToggleCaptureMode={() => setCaptureMode((v) => !v)}
           onMinimizeWindow={() => void window.api.minimizeWindow()}
@@ -498,12 +572,14 @@ export const App: React.FC = () => {
             <PdfReader
               docId={activeDoc.id}
               zoom={pdfZoom}
-              layoutMode={settings.pdfLayoutMode}
+              fitWidth={effectiveSettings.pdfFitWidth}
+              layoutMode={effectiveSettings.pdfLayoutMode}
               captureMode={captureMode}
               initialScrollPos={activeDoc.lastScrollPos}
               notes={notes}
               jumpTarget={jumpTarget}
               pageJumpRequest={pdfPageJump}
+              onFitZoomChange={setPdfFitZoom}
               onParsed={(parsedToc, parsedChunks, totalPages) => {
                 setPdfTotalPages(totalPages)
                 handleParsed(activeDoc.id, parsedToc, parsedChunks)
@@ -530,6 +606,10 @@ export const App: React.FC = () => {
               docId={activeDoc.id}
               format={activeDoc.format}
               zoom={flowZoom}
+              paperWidth={effectiveSettings.paperWidth}
+              paperMarginX={effectiveSettings.paperMarginX}
+              fontSize={effectiveSettings.fontSize}
+              readerFontFamily={effectiveSettings.readerFontFamily}
               captureMode={captureMode}
               initialScrollPos={activeDoc.lastScrollPos}
               notes={notes}
@@ -627,8 +707,12 @@ export const App: React.FC = () => {
       <SettingsModal
         open={settingsOpen}
         settings={settings}
-        onClose={() => setSettingsOpen(false)}
+        onClose={() => {
+          setPreviewAppearance(null)
+          setSettingsOpen(false)
+        }}
         onSave={handleSaveSettings}
+        onPreviewChange={setPreviewAppearance}
       />
 
       {isDraggingFiles && (

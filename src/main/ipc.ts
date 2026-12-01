@@ -127,7 +127,7 @@ export interface RegisterIpcDeps {
   llm: LlmGateway
   getMainWindow: () => BrowserWindow | null
   onRendererReady: () => void
-  onThemeChanged?: (theme: 'light' | 'dark') => void
+  onThemeChanged?: (theme: 'light' | 'dark', paperBgPreset: import('../shared/types').PaperBgPreset) => void
 }
 
 export function registerIpcHandlers(deps: RegisterIpcDeps): void {
@@ -275,8 +275,8 @@ export function registerIpcHandlers(deps: RegisterIpcDeps): void {
   ipcMain.handle('settings:get', () => settingsStore.getPublicSettings())
   ipcMain.handle('settings:save', (_e, patch: AppSettingsUpdate) => {
     const updated = settingsStore.saveSettings(patch)
-    if (patch.theme !== undefined) {
-      onThemeChanged?.(updated.theme)
+    if (patch.theme !== undefined || patch.paperBgPreset !== undefined) {
+      onThemeChanged?.(updated.theme, updated.paperBgPreset)
     }
     return updated
   })

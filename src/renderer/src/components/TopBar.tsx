@@ -7,6 +7,7 @@ import {
   Minimize2,
   Minus,
   Moon,
+  MoveHorizontal,
   PanelLeft,
   PanelRight,
   Settings,
@@ -32,6 +33,7 @@ interface TopBarProps {
   minZoom: number
   maxZoom: number
   zoomStep: number
+  pdfFitWidth: boolean
   captureMode: boolean
   onToggleLeft: () => void
   onToggleRight: () => void
@@ -40,6 +42,7 @@ interface TopBarProps {
   onOpenSettings: () => void
   onToggleFullscreen: () => void
   onZoomChange: (nextZoom: number) => void
+  onTogglePdfFitWidth: () => void
   onPdfJumpPage: (page: number) => void
   onToggleCaptureMode: () => void
   onMinimizeWindow: () => void
@@ -60,6 +63,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   minZoom,
   maxZoom,
   zoomStep,
+  pdfFitWidth,
   captureMode,
   onToggleLeft,
   onToggleRight,
@@ -68,6 +72,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenSettings,
   onToggleFullscreen,
   onZoomChange,
+  onTogglePdfFitWidth,
   onPdfJumpPage,
   onToggleCaptureMode,
   onMinimizeWindow,
@@ -152,6 +157,18 @@ export const TopBar: React.FC<TopBarProps> = ({
           >
             <ZoomIn size={14} />
           </button>
+
+          {doc.format === 'pdf' && (
+            <button
+              className={`icon-btn ${pdfFitWidth ? 'active' : ''}`}
+              style={{ height: 24, padding: '0 7px', fontSize: 12 }}
+              onClick={onTogglePdfFitWidth}
+              title="PDF 适应阅读区宽度"
+            >
+              <MoveHorizontal size={13} />
+              <span>适应宽度</span>
+            </button>
+          )}
 
           <div className="divider-v" />
 

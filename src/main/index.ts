@@ -1,7 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { app, BrowserWindow, Menu, nativeImage, net, protocol, Tray } from 'electron'
+import { app, BrowserWindow, Menu, nativeImage, net, protocol, session, Tray } from 'electron'
 import { pathToFileURL } from 'node:url'
+import { getWindowBgColor } from '../shared/appearance'
+import type { PaperBgPreset } from '../shared/types'
 import { LibraryDatabase } from './db'
 import { importLocalFiles, registerIpcHandlers } from './ipc'
 import { LlmGateway } from './llm'
@@ -69,10 +71,13 @@ function flushPendingExternalFiles(): void {
   }
 }
 
-function applyWindowTheme(win: BrowserWindow | null, theme: 'light' | 'dark'): void {
+function applyWindowTheme(
+  win: BrowserWindow | null,
+  theme: 'light' | 'dark',
+  paperBgPreset: PaperBgPreset = 'default'
+): void {
   if (!win || win.isDestroyed()) return
-  const isDark = theme === 'dark'
-  const bgColor = isDark ? '#141413' : '#f6f5f1'
+  const bgColor = getWindowBgColor(theme, paperBgPreset)
   win.setBackgroundColor(bgColor)
 }
 
@@ -165,8 +170,7 @@ function createTray(): void {
 
 function createWindow(): BrowserWindow {
   const settings = settingsInstance?.getPublicSettings()
-  const isDark = settings?.theme === 'dark'
-  const bgColor = isDark ? '#141413' : '#f6f5f1'
+  const bgColor = getWindowBgColor(settings?.theme ?? 'light', settings?.paperBgPreset ?? 'default')
 
   const win = new BrowserWindow({
     width: 1280,
@@ -262,6 +266,15 @@ if (!gotLock) {
   app.whenReady().then(() => {
     const paths = getAppPaths()
 
+    // Grant local-fonts permission for user custom font enumeration in Settings
+    session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
+      if ((permission as string) === 'local-fonts') return true
+      return true
+    })
+    session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
+      callback((permission as string) === 'local-fonts')
+    })
+
     // Serve local capture PNGs safely via moonbeam-asset://captures/<id>.png
     protocol.handle('moonbeam-asset', (request) => {
       try {
@@ -294,7 +307,7 @@ if (!gotLock) {
         rendererReady = true
         flushPendingExternalFiles()
       },
-      onThemeChanged: (theme) => applyWindowTheme(mainWindow, theme)
+      onThemeChanged: (theme, paperBgPreset) => applyWindowTheme(mainWindow, theme, paperBgPreset)
     })
 
     mainWindow = createWindow()
